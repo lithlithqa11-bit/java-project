@@ -7,7 +7,7 @@ public class Invoice {
     private int id;
     private int patientId;
     private String patientName;
-    private InvoiceType type = InvoiceType.OTHER;
+    private InvoiceType type = InvoiceType.CONSULTATION;
     private Integer referenceId;
     private BigDecimal amount = BigDecimal.ZERO;
     private InvoiceStatus status = InvoiceStatus.UNPAID;

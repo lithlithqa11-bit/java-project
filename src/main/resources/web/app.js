@@ -36,12 +36,6 @@
     CANCELLED: { label: 'ملغى', cls: 'p-red' },
   };
 
-  const INV_TYPE = {
-    CONSULTATION: 'استشارة',
-    TREATMENT: 'وصفة الطبيب',
-    OTHER: 'أخرى',
-  };
-
   const state = {
     token: null,
     user: null,
@@ -173,8 +167,6 @@
     $('rec-new-patient-btn').classList.toggle('hidden', !canNewPat);
     $('pat-new-btn').classList.toggle('hidden', !canNewPat);
     $('set-users-card').classList.toggle('hidden', !hasRole('ADMIN'));
-    $('rfid-open-profile-btn').classList.toggle('hidden', !hasRole('ADMIN', 'RECEPTIONIST', 'DOCTOR'));
-    $('rfid-save-hr-btn').classList.toggle('hidden', !hasRole('ADMIN', 'RECEPTIONIST', 'DOCTOR'));
   }
 
   function showPage(id) {
@@ -366,7 +358,6 @@
       const d = await api('GET', '/api/dashboard');
       $('stat-patients').textContent = fmtNum(d.patients);
       $('stat-doctors').textContent = fmtNum(d.doctorsCount);
-      $('stat-second-label').textContent = 'المرضى المنتظرون';
       $('stat-waiting').textContent = fmtNum(d.waitingCount);
       $('stat-waiting-sub').textContent = `${fmtNum(d.urgentWaitingCount)} حالات أولوية`;
       if (d.revenueToday !== undefined) {
@@ -378,9 +369,7 @@
         $('stat-revenue').textContent = fmtNum(d.appointmentsToday);
         $('stat-fourth-sub').textContent = 'زيارة مسجلة اليوم';
       }
-      $('dash-table-title').textContent = 'قائمة انتظار المرضى';
       $('dash-view-all-btn').dataset.go = hasRole('DOCTOR') ? 'doctor' : 'reception';
-      $('dash-table-head').innerHTML = '<tr><th>المريض</th><th>الأولوية</th><th class="hide-mobile">رقم الملف</th><th>وقت الوصول</th></tr>';
       const q = await api('GET', '/api/queue/today');
       $('dash-queue-body').innerHTML = q.length
         ? q.slice(0, 6).map((a) => {
@@ -678,7 +667,7 @@
       $('fin-unpaid').textContent = fmtNum(summary.unpaidInvoices);
       $('fin-paid').textContent = fmtNum(summary.paidInvoices);
       renderBarChart('fin-weekly-chart', summary.weeklyRevenue || [], 'amount');
-      renderFinancePie(summary.byType || {});
+      renderFinancePie(summary.paidInvoices, summary.unpaidInvoices);
       $('fin-inv-count').textContent = fmtNum(invoices.length);
       $('fin-inv-body').innerHTML = invoices.length
         ? invoices.map((inv) => {
@@ -686,7 +675,6 @@
             return `<tr>
               <td>#${inv.id}</td>
               <td>${esc(inv.patientName)}</td>
-              <td>${esc(INV_TYPE[inv.type] || inv.type)}</td>
               <td>${fmtNum(inv.amount)} د.ع</td>
               <td><span class="pill ${paid ? 'p-green' : 'p-amber'}">${paid ? 'مدفوعة' : 'غير مدفوعة'}</span></td>
               <td>${esc(inv.description)}</td>
@@ -694,7 +682,7 @@
               <td>${paid ? '—' : `<button type="button" class="primary btn-sm" data-pay-inv="${inv.id}">تسجيل الدفع</button>`}</td>
             </tr>`;
           }).join('')
-        : '<tr><td colspan="8" class="empty-note">لا توجد فواتير مسجلة.</td></tr>';
+        : '<tr><td colspan="7" class="empty-note">لا توجد فواتير مسجلة.</td></tr>';
     } catch {
       // handled
     }
@@ -712,30 +700,28 @@
     }).join('');
   }
 
-  function renderFinancePie(byType) {
-    const c = Number(byType.CONSULTATION || 0);
-    const p = Number(byType.TREATMENT || 0);
-    const o = Number(byType.OTHER || 0);
-    const total = c + p + o;
+  function renderFinancePie(paidAmount, unpaidAmount) {
+    const paid = Number(paidAmount || 0);
+    const unpaid = Number(unpaidAmount || 0);
+    const total = paid + unpaid;
     const pie = $('fin-pie');
     const legend = $('fin-legend');
-    if (total <= 0) {
-      pie.style.background = '#e5ebef';
-      legend.innerHTML = '<div><i style="background:#268d99"></i>استشارات　٠٪</div>'
-        + '<div><i style="background:#81bec2"></i>وصفة الطبيب　٠٪</div>'
-        + '<div><i style="background:#f0c36d"></i>أخرى　٠٪</div>';
-      return;
-    }
-    const pC = Math.round((c / total) * 100);
-    const pP = Math.round((p / total) * 100);
-    const pO = Math.max(0, 100 - pC - pP);
-    const stop1 = pC;
-    const stop2 = pC + pP;
-    pie.style.background = `conic-gradient(#268d99 0 ${stop1}%, #81bec2 ${stop1}% ${stop2}%, #f0c36d ${stop2}% 100%)`;
+    const totalEl = $('fin-pie-total');
+    if (totalEl) totalEl.textContent = fmtNum(total);
+    const pPaid = total > 0 ? Math.round((paid / total) * 100) : 0;
+    const pUnpaid = total > 0 ? Math.max(0, 100 - pPaid) : 0;
+    pie.style.background = total > 0
+      ? `conic-gradient(#168393 0 ${pPaid}%, #e7a747 ${pPaid}% 100%)`
+      : '#e8eff3';
     legend.innerHTML = `
-      <div><i style="background:#268d99"></i>استشارات　${fmtNum(pC)}٪</div>
-      <div><i style="background:#81bec2"></i>وصفة الطبيب　${fmtNum(pP)}٪</div>
-      <div><i style="background:#f0c36d"></i>أخرى　${fmtNum(pO)}٪</div>
+      <div class="legend-item">
+        <span class="legend-label"><i class="legend-dot" style="background:#168393"></i>المدفوعة</span>
+        <div class="legend-meta"><b>${fmtNum(pPaid)}٪</b><small>${fmtNum(paid)} د.ع</small></div>
+      </div>
+      <div class="legend-item">
+        <span class="legend-label"><i class="legend-dot" style="background:#e7a747"></i>غير المدفوعة</span>
+        <div class="legend-meta"><b>${fmtNum(pUnpaid)}٪</b><small>${fmtNum(unpaid)} د.ع</small></div>
+      </div>
     `;
   }
 
@@ -760,7 +746,6 @@
       openModal('إنشاء فاتورة جديدة', `
         <form id="inv-form">
           <div class="field"><label>المريض</label><select id="if-patient">${patients.map((p) => `<option value="${p.id}">${esc(p.fullName)} (#${p.id})</option>`).join('')}</select></div>
-          <div class="field"><label>نوع الفاتورة</label><select id="if-type"><option value="OTHER">أخرى</option><option value="CONSULTATION">استشارة</option><option value="TREATMENT">وصفة الطبيب</option></select></div>
           <div class="field"><label>المبلغ (د.ع)</label><input id="if-amount" type="number" min="1" step="any" required></div>
           <div class="field"><label>الوصف</label><input id="if-desc" placeholder="تفاصيل الفاتورة"></div>
           <div class="modal-actions"><button type="button" class="soft" id="if-cancel">إلغاء</button><button type="submit" class="primary">إنشاء</button></div>
@@ -772,7 +757,6 @@
           try {
             await api('POST', '/api/invoices', {
               patientId: Number($('if-patient').value),
-              type: $('if-type').value,
               amount: $('if-amount').value.trim(),
               description: $('if-desc').value.trim(),
             });
@@ -789,7 +773,7 @@
     }
   });
 
-  // 6. Patients
+  // 5. Patients
   async function loadPatients() {
     const q = $('pat-search-input').value.trim();
     try {
@@ -973,7 +957,7 @@
     }
   });
 
-  // 7. RFID Page
+  // 6. RFID Page
   async function loadRfidPage() {
     await refreshSerialPorts();
     await pollDeviceState();
@@ -1003,7 +987,7 @@
     try {
       const p = await api('GET', `/api/rfid/${encodeURIComponent(uid)}`, null, { silent: true });
       state.rfidPatient = p;
-      $('rfid-open-profile-btn').disabled = false;
+      $('rfid-open-profile-btn').classList.remove('hidden');
       $('rfid-patient-result').innerHTML = `
         <div class="details">
           <div class="detail"><small>الاسم</small><b>${esc(p.fullName)}</b></div>
@@ -1014,7 +998,7 @@
       `;
     } catch {
       state.rfidPatient = null;
-      $('rfid-open-profile-btn').disabled = true;
+      $('rfid-open-profile-btn').classList.add('hidden');
       const canManage = hasRole('ADMIN', 'RECEPTIONIST');
       const actionsHtml = canManage ? `
         <div class="inline-row" style="margin-top:12px;flex-wrap:wrap">
@@ -1130,7 +1114,7 @@
     }
   });
 
-  // 8. Reports
+  // 7. Reports
   async function loadReports() {
     try {
       const [d, summary] = await Promise.all([
@@ -1148,7 +1132,7 @@
   }
   $('rep-refresh-btn').addEventListener('click', loadReports);
 
-  // 9. Settings & Users
+  // 8. Settings & Users
   async function loadSettings() {
     $('set-username').textContent = state.user.username;
     $('set-fullname').textContent = state.user.fullName;

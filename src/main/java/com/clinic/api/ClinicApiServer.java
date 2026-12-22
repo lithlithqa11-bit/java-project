@@ -335,16 +335,10 @@ public final class ClinicApiServer {
             weeklyRevenue.add(map("date", d, "amount", paidByDay.getOrDefault(d, BigDecimal.ZERO)));
             weeklyAppointments.add(map("date", d, "count", apptsByDay.getOrDefault(d, 0)));
         }
-        Map<String, Object> byType = map(
-                "CONSULTATION", INVOICES.sumByType(InvoiceType.CONSULTATION),
-                "TREATMENT", INVOICES.sumByType(InvoiceType.TREATMENT),
-                "OTHER", INVOICES.sumByType(InvoiceType.OTHER)
-        );
         send(x, 200, map(
                 "revenueToday", INVOICES.sumPaidToday(),
                 "paidInvoices", INVOICES.sumByStatus(InvoiceStatus.PAID),
                 "unpaidInvoices", INVOICES.sumByStatus(InvoiceStatus.UNPAID),
-                "byType", byType,
                 "weeklyRevenue", weeklyRevenue,
                 "weeklyAppointments", weeklyAppointments
         ));
@@ -504,7 +498,7 @@ public final class ClinicApiServer {
         }
         if (method.equals("POST")) {
             Map<String, Object> b = body(x); Invoice inv = new Invoice(); inv.setPatientId(integer(b, "patientId"));
-            inv.setType(InvoiceType.valueOf(optionalStr(b, "type") == null ? "OTHER" : str(b, "type")));
+            inv.setType(InvoiceType.CONSULTATION);
             BigDecimal amount = new BigDecimal(nonBlank(b, "amount"));
             if (amount.compareTo(BigDecimal.ZERO) <= 0) throw new IllegalArgumentException("مبلغ الفاتورة يجب أن يكون أكبر من صفر.");
             inv.setAmount(amount); inv.setDescription(optionalStr(b, "description"));

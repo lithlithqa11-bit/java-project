@@ -46,10 +46,6 @@ public class InvoiceDao extends BaseDao<Invoice> {
         return queryDecimal("SELECT COALESCE(SUM(amount), 0) FROM invoices WHERE status = ?", status.name());
     }
 
-    public BigDecimal sumByType(InvoiceType type) throws SQLException {
-        return queryDecimal("SELECT COALESCE(SUM(amount), 0) FROM invoices WHERE type = ? AND status = 'PAID'", type.name());
-    }
-
     public BigDecimal sumPaidToday() throws SQLException {
         return queryDecimal("SELECT COALESCE(SUM(amount), 0) FROM invoices "
                 + "WHERE status = 'PAID' AND DATE(COALESCE(paid_at, created_at)) = CURRENT_DATE");
