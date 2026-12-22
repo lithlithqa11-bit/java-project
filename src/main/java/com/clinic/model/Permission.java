@@ -1,0 +1,12 @@
+package com.clinic.model;
+
+public enum Permission {
+    MANAGE_USERS,
+    MANAGE_PATIENTS,
+    MANAGE_APPOINTMENTS,
+    VIEW_OWN_APPOINTMENTS,
+    MANAGE_BILLING,
+    VIEW_REPORTS,
+    RFID_LOOKUP,
+    MEASURE_HEART_RATE
+}
