@@ -7,7 +7,6 @@ public class Invoice {
     private int id;
     private int patientId;
     private String patientName;
-    private InvoiceType type = InvoiceType.CONSULTATION;
     private Integer referenceId;
     private BigDecimal amount = BigDecimal.ZERO;
     private InvoiceStatus status = InvoiceStatus.UNPAID;
@@ -38,14 +37,6 @@ public class Invoice {
 
     public void setPatientName(String patientName) {
         this.patientName = patientName;
-    }
-
-    public InvoiceType getType() {
-        return type;
-    }
-
-    public void setType(InvoiceType type) {
-        this.type = type;
     }
 
     public Integer getReferenceId() {

@@ -3,10 +3,9 @@
     dashboard: 'الرئيسية',
     reception: 'الاستقبال',
     doctor: 'الطبيب',
-    finance: 'المالية',
+    finance: 'المالية والتقارير',
     patients: 'المرضى',
     rfid: 'قارئ RFID',
-    reports: 'التقارير',
     settings: 'الإعدادات',
   };
 
@@ -17,7 +16,7 @@
   };
 
   const ROLE_PAGES = {
-    ADMIN: ['dashboard', 'reception', 'doctor', 'finance', 'patients', 'rfid', 'reports', 'settings'],
+    ADMIN: ['dashboard', 'reception', 'doctor', 'finance', 'patients', 'rfid', 'settings'],
     RECEPTIONIST: ['dashboard', 'reception', 'finance', 'patients', 'rfid', 'settings'],
     DOCTOR: ['dashboard', 'doctor', 'rfid', 'settings'],
   };
@@ -187,7 +186,6 @@
     else if (p === 'finance') loadFinance();
     else if (p === 'patients') loadPatients();
     else if (p === 'rfid') loadRfidPage();
-    else if (p === 'reports') loadReports();
     else if (p === 'settings') loadSettings();
   }
 
@@ -667,6 +665,7 @@
       $('fin-unpaid').textContent = fmtNum(summary.unpaidInvoices);
       $('fin-paid').textContent = fmtNum(summary.paidInvoices);
       renderBarChart('fin-weekly-chart', summary.weeklyRevenue || [], 'amount');
+      renderBarChart('fin-appts-chart', summary.weeklyAppointments || [], 'count');
       renderFinancePie(summary.paidInvoices, summary.unpaidInvoices);
       $('fin-inv-count').textContent = fmtNum(invoices.length);
       $('fin-inv-body').innerHTML = invoices.length
@@ -1114,25 +1113,7 @@
     }
   });
 
-  // 7. Reports
-  async function loadReports() {
-    try {
-      const [d, summary] = await Promise.all([
-        api('GET', '/api/dashboard'),
-        api('GET', '/api/reports/summary'),
-      ]);
-      $('rep-patients').textContent = fmtNum(d.patients);
-      $('rep-appts').textContent = fmtNum(d.appointmentsToday);
-      $('rep-waiting').textContent = fmtNum(d.waitingCount);
-      $('rep-rev').textContent = fmtNum(summary.revenueToday);
-      renderBarChart('rep-weekly-chart', summary.weeklyAppointments || [], 'count');
-    } catch {
-      // handled
-    }
-  }
-  $('rep-refresh-btn').addEventListener('click', loadReports);
-
-  // 8. Settings & Users
+  // 7. Settings & Users
   async function loadSettings() {
     $('set-username').textContent = state.user.username;
     $('set-fullname').textContent = state.user.fullName;

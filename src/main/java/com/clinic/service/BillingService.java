@@ -6,7 +6,6 @@ import com.clinic.model.Appointment;
 import com.clinic.model.Doctor;
 import com.clinic.model.Invoice;
 import com.clinic.model.InvoiceStatus;
-import com.clinic.model.InvoiceType;
 import com.clinic.model.User;
 
 import java.math.BigDecimal;
@@ -24,11 +23,10 @@ public class BillingService {
         }
         Invoice inv = new Invoice();
         inv.setPatientId(appt.getPatientId());
-        inv.setType(InvoiceType.CONSULTATION);
         inv.setReferenceId(appt.getId());
         inv.setAmount(fee);
         inv.setStatus(InvoiceStatus.UNPAID);
-        inv.setDescription("Consultation with " + appt.getDoctorName());
+        inv.setDescription("استشارة — " + appt.getDoctorName());
         if (current != null) {
             inv.setCreatedBy(current.getId());
         }

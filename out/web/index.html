@@ -387,18 +387,42 @@
     <!-- 7. التقارير -->
     <section class="panel" id="reports">
       <header class="page-head">
-        <div><h1>التقارير</h1><p>نظرة سريعة على نشاط العيادة.</p></div>
-        <button type="button" class="soft" id="rep-refresh-btn">تحديث التقارير</button>
+        <div><h1>التقارير الدورية</h1><p>ملخص الأداء الطبي والمالي القابل للطباعة والتصدير.</p></div>
+        <div class="head-actions no-print">
+          <button type="button" class="soft" id="rep-refresh-btn">تحديث</button>
+          <button type="button" class="soft" id="rep-csv-btn">تصدير Excel (CSV)</button>
+          <button type="button" class="primary" id="rep-print-btn">طباعة التقرير</button>
+        </div>
       </header>
+      <div class="print-head">
+        <h2>عيادتي — التقرير الدوري للعيادة</h2>
+        <div id="rep-meta">—</div>
+      </div>
       <div class="grid stats">
-        <div class="card stat"><div><label>المرضى المسجلون</label><strong id="rep-patients">0</strong></div><span class="stat-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="9" cy="8" r="3.5"/><path d="M3 19a6 6 0 0 1 12 0"/></svg></span></div>
-        <div class="card stat"><div><label>مواعيد اليوم</label><strong id="rep-appts">0</strong></div><span class="stat-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span></div>
-        <div class="card stat"><div><label>المنتظرون حالياً</label><strong id="rep-waiting">0</strong></div><span class="stat-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg></span></div>
-        <div class="card stat"><div><label>إيرادات اليوم</label><strong id="rep-rev">0</strong></div><span class="stat-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg></span></div>
+        <div class="card stat"><div><label>إجمالي المرضى</label><strong id="rep-patients">0</strong><small>ملف مسجل</small></div><span class="stat-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="9" cy="8" r="3.5"/><path d="M3 19a6 6 0 0 1 12 0"/></svg></span></div>
+        <div class="card stat"><div><label>معاينات اليوم</label><strong id="rep-appts">0</strong><small id="rep-completed-sub">0 مكتملة اليوم</small></div><span class="stat-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span></div>
+        <div class="card stat"><div><label>إجمالي الإيرادات المدفوعة</label><strong id="rep-paid">0</strong><small>دينار عراقي</small></div><span class="stat-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg></span></div>
+        <div class="card stat"><div><label>مبالغ غير مدفوعة</label><strong id="rep-unpaid">0</strong><small style="color:var(--amber)">دينار عراقي</small></div><span class="stat-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg></span></div>
+      </div>
+      <div class="grid columns">
+        <div class="card">
+          <h2 class="card-title">حركة المواعيد خلال آخر 7 أيام</h2>
+          <div class="chart" id="rep-weekly-chart"></div>
+        </div>
+        <div class="card">
+          <h2 class="card-title">الملخص اليومي (آخر 7 أيام)</h2>
+          <table class="queue">
+            <thead><tr><th>التاريخ</th><th>المواعيد</th><th>الإيرادات</th></tr></thead>
+            <tbody id="rep-daily-body"></tbody>
+          </table>
+        </div>
       </div>
       <div class="card">
-        <h2 class="card-title">حركة المواعيد خلال آخر 7 أيام</h2>
-        <div class="chart" id="rep-weekly-chart"></div>
+        <h2 class="card-title">أداء الأطباء <small id="rep-doc-count">0</small></h2>
+        <table class="queue">
+          <thead><tr><th>الطبيب</th><th>التخصص</th><th>أجرة الكشف</th><th>مواعيد اليوم</th><th>المعاينات المكتملة</th><th>الإجمالي</th></tr></thead>
+          <tbody id="rep-doctors-body"></tbody>
+        </table>
       </div>
     </section>
 

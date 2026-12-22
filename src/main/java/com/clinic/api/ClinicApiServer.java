@@ -13,7 +13,6 @@ import com.clinic.model.AppointmentStatus;
 import com.clinic.model.Doctor;
 import com.clinic.model.Invoice;
 import com.clinic.model.InvoiceStatus;
-import com.clinic.model.InvoiceType;
 import com.clinic.model.Patient;
 import com.clinic.model.Permission;
 import com.clinic.model.Role;
@@ -176,11 +175,9 @@ public final class ClinicApiServer {
         try {
             String method = x.getRequestMethod();
             String path = x.getRequestURI().getPath();
-            if (path.equals("/api/health") && method.equals("GET")) { send(x, 200, map("status", "ok")); return; }
             if (path.equals("/api/login") && method.equals("POST")) { login(x); return; }
             User user = authenticated(x);
             if (path.equals("/api/logout") && method.equals("POST")) { logout(x); return; }
-            if (path.equals("/api/me") && method.equals("GET")) { send(x, 200, userDto(user)); return; }
             route(x, user, method, path);
         } catch (ApiError ex) {
             send(x, ex.status, map("error", ex.getMessage()));
@@ -336,11 +333,16 @@ public final class ClinicApiServer {
             weeklyAppointments.add(map("date", d, "count", apptsByDay.getOrDefault(d, 0)));
         }
         send(x, 200, map(
+                "patients", PATIENTS.countAll(),
+                "appointmentsToday", APPOINTMENTS.countByDate(today),
+                "completedToday", APPOINTMENTS.countCompletedToday(),
+                "waitingCount", APPOINTMENTS.countWaitingToday(),
                 "revenueToday", INVOICES.sumPaidToday(),
                 "paidInvoices", INVOICES.sumByStatus(InvoiceStatus.PAID),
                 "unpaidInvoices", INVOICES.sumByStatus(InvoiceStatus.UNPAID),
                 "weeklyRevenue", weeklyRevenue,
-                "weeklyAppointments", weeklyAppointments
+                "weeklyAppointments", weeklyAppointments,
+                "doctorStats", APPOINTMENTS.doctorStats()
         ));
     }
 
@@ -431,9 +433,7 @@ public final class ClinicApiServer {
     private static void appointmentAction(HttpExchange x, User user, String method, String suffix) throws Exception {
         if (!method.equals("POST")) throw new ApiError(405, "طريقة الطلب غير مدعومة.");
         String[] parts = suffix.split("/"); int id = intPart(parts[0]);
-        if (parts.length == 2 && parts[1].equals("check-in")) {
-            require(user, Permission.MANAGE_APPOINTMENTS); APPOINTMENTS.checkIn(id);
-        } else if (parts.length == 2 && parts[1].equals("cancel")) {
+        if (parts.length == 2 && parts[1].equals("cancel")) {
             require(user, Permission.MANAGE_APPOINTMENTS);
             Appointment a = APPOINTMENTS.findById(id); if (a == null) throw new ApiError(404, "الموعد غير موجود.");
             if (a.getStatus() != AppointmentStatus.SCHEDULED && a.getStatus() != AppointmentStatus.WAITING) throw new ApiError(409, "لا يمكن إلغاء الموعد بهذه الحالة.");
@@ -498,7 +498,6 @@ public final class ClinicApiServer {
         }
         if (method.equals("POST")) {
             Map<String, Object> b = body(x); Invoice inv = new Invoice(); inv.setPatientId(integer(b, "patientId"));
-            inv.setType(InvoiceType.CONSULTATION);
             BigDecimal amount = new BigDecimal(nonBlank(b, "amount"));
             if (amount.compareTo(BigDecimal.ZERO) <= 0) throw new IllegalArgumentException("مبلغ الفاتورة يجب أن يكون أكبر من صفر.");
             inv.setAmount(amount); inv.setDescription(optionalStr(b, "description"));
@@ -549,7 +548,7 @@ public final class ClinicApiServer {
     private static Map<String, Object> userDto(User u) { Map<String, Object> dto = map("id", u.getId(), "username", u.getUsername(), "fullName", u.getFullName(), "role", u.getRole().name(), "active", u.isActive(), "permissions", u.getPermissions().stream().map(Enum::name).toList()); if (u instanceof Doctor d) { dto.put("specialty", d.getSpecialty()); dto.put("consultationFee", d.getConsultationFee()); } return dto; }
     private static Map<String, Object> patientDto(Patient p) { return map("id", p.getId(), "fullName", p.getFullName(), "nationalId", p.getNationalId(), "gender", p.getGender(), "birthDate", p.getBirthDate(), "age", p.getAge(), "phone", p.getPhone(), "address", p.getAddress(), "bloodType", p.getBloodType(), "rfidUid", p.getRfidUid(), "notes", p.getNotes()); }
     private static Map<String, Object> appointmentDto(Appointment a) { return map("id", a.getId(), "patientId", a.getPatientId(), "patientName", a.getPatientName(), "doctorId", a.getDoctorId(), "doctorName", a.getDoctorName(), "appointmentTime", a.getAppointmentTime(), "checkedInAt", a.getCheckedInAt(), "priority", a.getPriority(), "status", a.getStatus().name(), "reason", a.getReason(), "diagnosis", a.getDiagnosis(), "treatmentNotes", a.getTreatmentNotes()); }
-    private static Map<String, Object> invoiceDto(Invoice i) { return map("id", i.getId(), "patientId", i.getPatientId(), "patientName", i.getPatientName(), "type", i.getType().name(), "amount", i.getAmount(), "status", i.getStatus().name(), "description", i.getDescription(), "createdAt", i.getCreatedAt(), "paidAt", i.getPaidAt()); }
+    private static Map<String, Object> invoiceDto(Invoice i) { return map("id", i.getId(), "patientId", i.getPatientId(), "patientName", i.getPatientName(), "amount", i.getAmount(), "status", i.getStatus().name(), "description", i.getDescription(), "createdAt", i.getCreatedAt(), "paidAt", i.getPaidAt()); }
     private static Map<String, Object> vitalDto(VitalSign v) { return map("id", v.getId(), "patientId", v.getPatientId(), "patientName", v.getPatientName(), "heartRate", v.getHeartRate(), "measuredBy", v.getMeasuredBy(), "measuredByName", v.getMeasuredByName(), "measuredAt", v.getMeasuredAt()); }
 
     private static LocalDate dateQuery(HttpExchange x) { String date = query(x).get("date"); return date == null || date.equals("today") ? LocalDate.now() : LocalDate.parse(date); }

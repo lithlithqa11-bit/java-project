@@ -347,7 +347,7 @@ input, select, textarea { font: inherit; color: var(--ink); }
 .connected { color: var(--green); font-size: 10px; margin-top: 13px; display: inline-flex; align-items: center; gap: 6px; }
 .connected.is-off { color: var(--red); }
 
-.quick { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.quick { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .quick button {
   background: #fff;
   border: 1px solid var(--line);
@@ -600,7 +600,7 @@ input, select, textarea { font: inherit; color: var(--ink); }
   .sidebar { padding: 17px 10px; }
   .main { padding: 22px 18px; }
   .stats { grid-template-columns: repeat(2, 1fr); }
-  .quick { grid-template-columns: repeat(3, 1fr); }
+  .quick { grid-template-columns: repeat(2, 1fr); }
   .doctor-grid { grid-template-columns: 1fr; }
 }
 
@@ -621,7 +621,7 @@ input, select, textarea { font: inherit; color: var(--ink); }
   .stat strong { font-size: 19px; }
   .stat-icon { width: 32px; height: 32px; }
   .columns, .formgrid, .doctor-grid, .details-3 { grid-template-columns: 1fr; }
-  .quick { grid-template-columns: repeat(3, 1fr); }
+  .quick { grid-template-columns: repeat(2, 1fr); }
   .card { padding: 12px; }
   .queue th, .queue td { padding: 8px 5px; font-size: 10px; }
   .hide-mobile { display: none; }

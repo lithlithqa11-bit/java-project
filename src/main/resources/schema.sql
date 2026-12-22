@@ -43,7 +43,6 @@ CREATE TABLE IF NOT EXISTS appointments (
 CREATE TABLE IF NOT EXISTS invoices (
     id SERIAL PRIMARY KEY,
     patient_id INT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
-    type VARCHAR(20) NOT NULL DEFAULT 'CONSULTATION' CHECK (type IN ('CONSULTATION')),
     reference_id INT,
     amount NUMERIC(10, 2) NOT NULL,
     status VARCHAR(20) NOT NULL CHECK (status IN ('UNPAID', 'PAID')),
@@ -53,9 +52,7 @@ CREATE TABLE IF NOT EXISTS invoices (
     paid_at TIMESTAMP
 );
 
-UPDATE invoices SET type = 'CONSULTATION' WHERE type <> 'CONSULTATION';
-ALTER TABLE invoices DROP CONSTRAINT IF EXISTS invoices_type_check;
-ALTER TABLE invoices ADD CONSTRAINT invoices_type_check CHECK (type IN ('CONSULTATION'));
+ALTER TABLE invoices DROP COLUMN IF EXISTS type;
 
 CREATE TABLE IF NOT EXISTS vital_signs (
     id SERIAL PRIMARY KEY,

@@ -9,6 +9,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,12 +79,31 @@ public class AppointmentDao extends BaseDao<Appointment> {
         return result;
     }
 
-    public void checkIn(int appointmentId) throws SQLException {
-        String sql = "UPDATE appointments SET status = 'WAITING', checked_in_at = now() "
-                + "WHERE id = ? AND status = 'SCHEDULED' AND DATE(appointment_time) = CURRENT_DATE";
-        if (executeUpdate(sql, appointmentId) != 1) {
-            throw new SQLException("يمكن تسجيل حضور موعد اليوم إذا كانت حالته مجدولة فقط.");
+    public int countCompletedToday() throws SQLException {
+        return queryInt("SELECT COUNT(*) FROM appointments WHERE status = 'COMPLETED' AND DATE(appointment_time) = CURRENT_DATE");
+    }
+
+    public List<Map<String, Object>> doctorStats() throws SQLException {
+        String sql = "SELECT u.full_name, u.specialty, u.consultation_fee, "
+                + "COUNT(a.id) AS total_appts, "
+                + "COUNT(a.id) FILTER (WHERE a.status = 'COMPLETED') AS completed_appts, "
+                + "COUNT(a.id) FILTER (WHERE DATE(a.appointment_time) = CURRENT_DATE) AS today_appts "
+                + "FROM users u LEFT JOIN appointments a ON a.doctor_id = u.id "
+                + "WHERE u.role = 'DOCTOR' GROUP BY u.id ORDER BY completed_appts DESC, u.full_name";
+        List<Map<String, Object>> rows = new ArrayList<>();
+        try (PreparedStatement ps = conn().prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("name", rs.getString("full_name"));
+                m.put("specialty", rs.getString("specialty"));
+                m.put("fee", rs.getBigDecimal("consultation_fee"));
+                m.put("total", rs.getInt("total_appts"));
+                m.put("completed", rs.getInt("completed_appts"));
+                m.put("today", rs.getInt("today_appts"));
+                rows.add(m);
+            }
         }
+        return rows;
     }
 
     public Appointment callNext() throws SQLException {

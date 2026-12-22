@@ -2,7 +2,6 @@ package com.clinic.dao;
 
 import com.clinic.model.Invoice;
 import com.clinic.model.InvoiceStatus;
-import com.clinic.model.InvoiceType;
 
 import java.math.BigDecimal;
 import java.sql.Date;
@@ -72,18 +71,18 @@ public class InvoiceDao extends BaseDao<Invoice> {
 
     @Override
     public void insert(Invoice inv) throws SQLException {
-        String sql = "INSERT INTO invoices (patient_id, type, reference_id, amount, status, description, created_by) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO invoices (patient_id, reference_id, amount, status, description, created_by) "
+                + "VALUES (?, ?, ?, ?, ?, ?)";
         inv.setId(executeInsert(sql,
-                inv.getPatientId(), inv.getType().name(), inv.getReferenceId(),
+                inv.getPatientId(), inv.getReferenceId(),
                 inv.getAmount(), inv.getStatus().name(), inv.getDescription(), inv.getCreatedBy()));
     }
 
     @Override
     public void update(Invoice inv) throws SQLException {
-        String sql = "UPDATE invoices SET patient_id = ?, type = ?, reference_id = ?, amount = ?, status = ?, description = ? WHERE id = ?";
+        String sql = "UPDATE invoices SET patient_id = ?, reference_id = ?, amount = ?, status = ?, description = ? WHERE id = ?";
         executeUpdate(sql,
-                inv.getPatientId(), inv.getType().name(), inv.getReferenceId(),
+                inv.getPatientId(), inv.getReferenceId(),
                 inv.getAmount(), inv.getStatus().name(), inv.getDescription(), inv.getId());
     }
 
@@ -98,7 +97,6 @@ public class InvoiceDao extends BaseDao<Invoice> {
         inv.setId(rs.getInt("id"));
         inv.setPatientId(rs.getInt("patient_id"));
         inv.setPatientName(rs.getString("patient_name"));
-        inv.setType(InvoiceType.valueOf(rs.getString("type")));
         inv.setReferenceId(getNullableInt(rs, "reference_id"));
         inv.setAmount(rs.getBigDecimal("amount"));
         inv.setStatus(InvoiceStatus.valueOf(rs.getString("status")));
