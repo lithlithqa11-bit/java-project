@@ -9,8 +9,7 @@ public class Receptionist extends User {
             Permission.MANAGE_APPOINTMENTS,
             Permission.MANAGE_BILLING,
             Permission.RFID_LOOKUP,
-            Permission.MEASURE_HEART_RATE
-    );
+            Permission.MEASURE_HEART_RATE);
 
     @Override
     public Role getRole() {

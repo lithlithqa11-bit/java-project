@@ -8,8 +8,7 @@ public class Doctor extends User {
     private static final Set<Permission> PERMISSIONS = EnumSet.of(
             Permission.VIEW_OWN_APPOINTMENTS,
             Permission.RFID_LOOKUP,
-            Permission.MEASURE_HEART_RATE
-    );
+            Permission.MEASURE_HEART_RATE);
 
     private String specialty;
     private BigDecimal consultationFee = BigDecimal.ZERO;

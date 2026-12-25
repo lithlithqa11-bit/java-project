@@ -18,7 +18,8 @@ import java.util.function.Consumer;
 
 /**
  * Singleton managing serial communication with the ESP32 (RC522 + MAX30102).
- * Uses the Observer pattern to broadcast device events independently of the UI toolkit.
+ * Uses the Observer pattern to broadcast device events independently of the UI
+ * toolkit.
  */
 public final class Esp32SerialManager {
     private static final Esp32SerialManager INSTANCE = new Esp32SerialManager();

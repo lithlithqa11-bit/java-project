@@ -61,46 +61,54 @@ public class AppointmentDao extends BaseDao<Appointment> {
                 + "AND DATE(checked_in_at) = CURRENT_DATE AND priority IN ('URGENT', 'EMERGENCY')");
     }
 
-    public Map<LocalDate, Integer> countByDay(int days) throws SQLException {
+    public int countByMonth(LocalDate start, LocalDate end) throws SQLException {
+        return queryInt("SELECT COUNT(*) FROM appointments WHERE appointment_time >= ? AND appointment_time < ?",
+                start.atStartOfDay(), end.atStartOfDay());
+    }
+
+    public int countCompletedByMonth(LocalDate start, LocalDate end) throws SQLException {
+        return queryInt("SELECT COUNT(*) FROM appointments WHERE status = 'COMPLETED' AND appointment_time >= ? AND appointment_time < ?",
+                start.atStartOfDay(), end.atStartOfDay());
+    }
+
+    public Map<LocalDate, Integer> countByDayRange(LocalDate start, LocalDate end) throws SQLException {
         String sql = "SELECT DATE(appointment_time) AS d, COUNT(*) AS c FROM appointments "
-                + "WHERE DATE(appointment_time) >= CURRENT_DATE - ? GROUP BY d ORDER BY d";
+                + "WHERE appointment_time >= ? AND appointment_time < ? GROUP BY d ORDER BY d";
         Map<LocalDate, Integer> result = new LinkedHashMap<>();
         try (PreparedStatement ps = conn().prepareStatement(sql)) {
-            ps.setInt(1, Math.max(0, days - 1));
+            ps.setTimestamp(1, java.sql.Timestamp.valueOf(start.atStartOfDay()));
+            ps.setTimestamp(2, java.sql.Timestamp.valueOf(end.atStartOfDay()));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Date d = rs.getDate("d");
-                    if (d != null) {
-                        result.put(d.toLocalDate(), rs.getInt("c"));
-                    }
+                    if (d != null) result.put(d.toLocalDate(), rs.getInt("c"));
                 }
             }
         }
         return result;
     }
 
-    public int countCompletedToday() throws SQLException {
-        return queryInt("SELECT COUNT(*) FROM appointments WHERE status = 'COMPLETED' AND DATE(appointment_time) = CURRENT_DATE");
-    }
-
-    public List<Map<String, Object>> doctorStats() throws SQLException {
+    public List<Map<String, Object>> doctorStats(LocalDate start, LocalDate end) throws SQLException {
         String sql = "SELECT u.full_name, u.specialty, u.consultation_fee, "
                 + "COUNT(a.id) AS total_appts, "
-                + "COUNT(a.id) FILTER (WHERE a.status = 'COMPLETED') AS completed_appts, "
-                + "COUNT(a.id) FILTER (WHERE DATE(a.appointment_time) = CURRENT_DATE) AS today_appts "
+                + "COUNT(a.id) FILTER (WHERE a.status = 'COMPLETED') AS completed_appts "
                 + "FROM users u LEFT JOIN appointments a ON a.doctor_id = u.id "
+                + "AND a.appointment_time >= ? AND a.appointment_time < ? "
                 + "WHERE u.role = 'DOCTOR' GROUP BY u.id ORDER BY completed_appts DESC, u.full_name";
         List<Map<String, Object>> rows = new ArrayList<>();
-        try (PreparedStatement ps = conn().prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                Map<String, Object> m = new LinkedHashMap<>();
-                m.put("name", rs.getString("full_name"));
-                m.put("specialty", rs.getString("specialty"));
-                m.put("fee", rs.getBigDecimal("consultation_fee"));
-                m.put("total", rs.getInt("total_appts"));
-                m.put("completed", rs.getInt("completed_appts"));
-                m.put("today", rs.getInt("today_appts"));
-                rows.add(m);
+        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+            ps.setTimestamp(1, java.sql.Timestamp.valueOf(start.atStartOfDay()));
+            ps.setTimestamp(2, java.sql.Timestamp.valueOf(end.atStartOfDay()));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("name", rs.getString("full_name"));
+                    m.put("specialty", rs.getString("specialty"));
+                    m.put("fee", rs.getBigDecimal("consultation_fee"));
+                    m.put("total", rs.getInt("total_appts"));
+                    m.put("completed", rs.getInt("completed_appts"));
+                    rows.add(m);
+                }
             }
         }
         return rows;
@@ -136,10 +144,6 @@ public class AppointmentDao extends BaseDao<Appointment> {
             try { c.setAutoCommit(previousAutoCommit); } catch (SQLException ignored) { }
         }
         return findById(appointmentId);
-    }
-
-    public List<Appointment> findByDoctor(int doctorId) throws SQLException {
-        return queryList(BASE_SELECT + "WHERE a.doctor_id = ? ORDER BY a.appointment_time DESC", doctorId);
     }
 
     public List<Appointment> findByDoctorAndDate(int doctorId, LocalDate date) throws SQLException {

@@ -1,37 +1,38 @@
-# الدليل الهندسي الكامل لمشروع «عيادتي» (Clinic Management System)
+# الدليل الهندسي والبحثي الكامل لمشروع «عيادتي» (Smart Clinic Management System)
 
 > [!NOTE]
-> هذا الدليل يشرح المشروع بالكامل **ملفاً بملف ومجلداً بمجلد** بتسلسل هرمي مترابط: من البنية العامة وتشغيل النظام، مروراً بقاعدة البيانات وطبقات الـ Java (Models → Config → DAO → Service → Hardware → API → Main)، ثم المنطق المالي والتقارير، وصولاً إلى الواجهة الأمامية الكاملة (`index.html`, `app.css`, `app.js`)، مع توضيح **كل مبدأ OOP وأنماط التصميم (Design Patterns)** وأين ولماذا استُخدمت.
+> هذا الدليل المحدّث يشرح المشروع بالكامل **ملفاً بملف ومجلداً بمجلد وبأرقام الأسطر الدقيقة** بناءً على فحص مباشر لآخر نسخة من الكود (**38 ملفاً نصياً بـ 4,421 سطراً + 3 مكتبات JAR = 41 ملفاً**). لا يكتفي الدليل بوصف *«كيف يعمل الكود؟»* فحسب، بل يجيب في كل طبقة عن السؤال الجوهري للمناقشة الهندسية: **«ليش اختارينا هذا؟ وما البدائل والمقايضات (Trade-offs)؟»**.
 
 ---
 
 ## 0. النظرة الهرمية الشاملة وترابط المجلدات (Architecture & Folder Hierarchy)
 
-يعتمد المشروع على معمارية متعددة الطبقات (**Layered Architecture**) محلية بالكامل:
-- **طبقة العرض (Presentation Layer)**: واجهة ويب عربية RTL (`HTML + CSS + JS`) يقدّمها خادم Java محلي على `http://127.0.0.1:8765/`.
-- **طبقة الـ API والخادم (API / Controller Layer)**: `com.clinic.api` تستقبل طلبات HTTP بصيغة JSON، تتحقق من الجلسة والصلاحيات والمدخلات، وتستدعي الخدمات والـ DAOs.
-- **طبقة الخدمات (Service Layer)**: `com.clinic.service` تعزل منطق الأمان (`PasswordUtil`) ومنطق الفوترة التلقائية (`BillingService`).
-- **طبقة الوصول للبيانات (Data Access Layer)**: `com.clinic.dao` تتعامل مع PostgreSQL عبر `JDBC` ووراثة `BaseDao<T>` وواجهة `GenericDao<T>`.
-- **طبقة النماذج (Domain / Model Layer)**: `com.clinic.model` تحتوي على الكيانات (`Patient`, `Appointment`, `Invoice`, `VitalSign`)، هرم المستخدمين (`User` ← `Admin`, `Doctor`, `Receptionist`)، المصنع (`UserFactory`)، والتعدادات (`Enums`).
-- **طبقة الإعدادات والاتصال (Configuration Layer)**: `com.clinic.config` تقرأ `config.properties`، تدير اتصالات قاعدة البيانات، وتنشئ الجداول والبيانات الأولية تلقائياً.
-- **طبقة الهاردوير (Hardware Layer)**: `com.clinic.hardware` تدير الاتصال التسلسلي مع ESP32 (`RC522 RFID` + `MAX30102 Heart Rate`) باستخدام `jSerialComm` ونمط Observer.
+يعتمد المشروع على معمارية متعددة الطبقات (**Layered Architecture**) محلية بالكامل، تعمل دون الحاجة إلى إنترنت أو خادم سحابي أو إطار عمل ثقيل:
+
+- **طبقة العرض (Presentation Layer)**: واجهة ويب عربية RTL أحادية الصفحة (**SPA** بـ `HTML5 + CSS3 + Vanilla ES2020+ JS` بدون React أو Node.js) يقدّمها خادم Java محلي على `http://127.0.0.1:8765/`.
+- **طبقة الـ API والخادم (API / Controller Layer)**: `com.clinic.api` (`ClinicApiServer`) تستقبل طلبات HTTP بصيغة JSON عبر **Google Gson 2.11.0**، تتحقق من الجلسة (Bearer Token) والصلاحيات (RBAC) والمدخلات، وتستدعي الخدمات والـ DAOs.
+- **طبقة الخدمات والأمان (Service Layer)**: `com.clinic.service` تعزل منطق التشفير (`PasswordUtil` — PBKDF2-HMAC-SHA256) ومنطق الفوترة التلقائية (`BillingService`).
+- **طبقة الوصول للبيانات (Data Access Layer)**: `com.clinic.dao` تتعامل مع PostgreSQL عبر `JDBC` وواجهة `GenericDao<T>` والأب المجرد `BaseDao<T>` (نمط Template Method).
+- **طبقة النماذج والـ OOP (Domain / Model Layer)**: `com.clinic.model` تحتوي على الكيانات الأربعة (`Patient`, `Appointment`, `Invoice`, `VitalSign`)، هرم المستخدمين (`User` ← `Admin`, `Doctor`, `Receptionist`)، المصنع (`UserFactory`)، والتعدادات الأربعة (`Enums`).
+- **طبقة الإعدادات والاتصال (Configuration Layer)**: `com.clinic.config` تقرأ `config.properties` (مع أولوية متغير البيئة لكلمة المرور)، تدير اتصالات قاعدة البيانات لكل Thread (`ThreadLocal`)، وتنشئ القاعدة والجداول والبيانات الأولية تلقائياً.
+- **طبقة الهاردوير (Hardware / IoT Layer)**: `com.clinic.hardware` تدير الاتصال التسلسلي ثنائي الاتجاه مع **ESP32** (`RC522 RFID` + `MAX30102 Heart Rate`) عبر `jSerialComm 2.11.0` ونمط Observer.
 
 ```mermaid
 flowchart TD
-    UI["الواجهة الأمامية\nsrc/main/resources/web/\n(index.html, app.css, app.js)"]
-    MAIN["نقطة التشغيل\ncom.clinic.Main"]
-    API["طبقة الـ API والخادم\ncom.clinic.api/\n(ClinicApiServer, Json)"]
-    SVC["طبقة الخدمات\ncom.clinic.service/\n(BillingService, PasswordUtil)"]
-    HW["طبقة الهاردوير\ncom.clinic.hardware/\n(Esp32SerialManager, DeviceListener)"]
-    DAO["طبقة البيانات\ncom.clinic.dao/\n(GenericDao, BaseDao, 5 DAOs)"]
-    MODEL["طبقة النماذج والـ OOP\ncom.clinic.model/\n(User Hierarchy, UserFactory, 4 Entities, 5 Enums)"]
-    CFG["طبقة الإعدادات\ncom.clinic.config/\n(AppConfig, DatabaseConnection, DatabaseInitializer)"]
-    DB[("PostgreSQL\nschema.sql\n5 Tables")]
-    ESP["جهاز ESP32\n(RFID + Heart Rate)"]
+    UI["الواجهة الأمامية (Vanilla RTL SPA)\nsrc/main/resources/web/\nindex.html (472) | app.css (217) | app.js (920)"]
+    MAIN["نقطة التشغيل\ncom.clinic.Main (74)"]
+    API["طبقة الـ API والخادم\ncom.clinic.api.ClinicApiServer (605)\n+ Gson 2.11.0"]
+    SVC["طبقة الخدمات والأمان\nBillingService (36) | PasswordUtil (57)"]
+    HW["طبقة الهاردوير (IoT)\nEsp32SerialManager (247) | DeviceListener (15)"]
+    DAO["طبقة البيانات (DAO)\nGenericDao | BaseDao | 5 DAOs (700)"]
+    MODEL["طبقة النماذج والـ OOP\nUser Hierarchy | UserFactory | 4 Entities | 4 Enums (648)"]
+    CFG["طبقة الإعدادات والاتصال\nAppConfig | DatabaseConnection | DatabaseInitializer (245)"]
+    DB[("PostgreSQL\nschema.sql (69)\n5 Tables + RLS")]
+    ESP["جهاز ESP32\nRC522 RFID + MAX30102 HR"]
 
     MAIN --> CFG
     MAIN --> API
-    UI <-->|"HTTP / JSON\n(127.0.0.1:8765)"| API
+    UI <-->|"HTTP / JSON\n127.0.0.1:8765"| API
     API --> SVC
     API --> DAO
     API --> HW
@@ -42,59 +43,67 @@ flowchart TD
     DAO --> MODEL
     CFG --> DB
     DAO <-->|"JDBC SQL"| DB
-    HW <-->|"Serial COM\n(jSerialComm)"| ESP
-    HW -.->|"Observer Callback"| API
+    HW <-->|"USB Serial 115200\njSerialComm 2.11.0"| ESP
+    HW -.->|"Observer Callback\n+ CARD:OK / CARD:DENY"| API
 ```
 
-### شجرة المشروع الكاملة (40 ملفاً نصياً/مصدرياً + مكتبتا JAR = 42 ملفاً)
+### شجرة المشروع الدقيقة بالأرقام (41 ملفاً = 38 ملفاً نصياً + 3 مكتبات JAR)
 
-| المسار | عدد الملفات | الوظيفة وعلاقته بالبقية |
-| --- | :---: | --- |
-| الجذر (`build.bat`, `run.bat`, `config.properties`, `README.md`, `.vscode/settings.json`) | 5 | البناء، التشغيل، إعدادات القاعدة والمنفذ، إعدادات المحرر، والتوثيق. |
-| `lib/` (`postgresql-42.7.4.jar`, `jSerialComm-2.11.0.jar`) | 2 JAR | مشغّل JDBC لـ PostgreSQL ومكتبة الاتصال التسلسلي COM. |
-| `src/main/resources/schema.sql` | 1 | تعريف الجداول والقيود لـ PostgreSQL؛ يقرؤه `DatabaseInitializer`. |
-| `src/main/java/com/clinic/model/` | 14 | الكيانات، هرم المستخدمين، الصلاحيات، المصنع، والتعدادات (القلب المشترك لكل الطبقات). |
-| `src/main/java/com/clinic/config/` | 3 | قراءة الإعدادات، إدارة اتصال DB لكل Thread، وتهيئة الجداول. |
-| `src/main/java/com/clinic/dao/` | 7 | واجهة `GenericDao<T>`، الأب المجرد `BaseDao<T>`، و5 كلاسات DAO للـ 5 جداول. |
-| `src/main/java/com/clinic/service/` | 2 | التشفير `PasswordUtil` وتوليد فواتير الاستشارة `BillingService`. |
-| `src/main/java/com/clinic/hardware/` | 2 | واجهة المراقب `DeviceListener` ومدير الاتصال التسلسلي `Esp32SerialManager`. |
-| `src/main/java/com/clinic/api/` | 2 | محلل JSON الخاص `Json` وخادم HTTP + REST API `ClinicApiServer`. |
-| `src/main/java/com/clinic/Main.java` | 1 | نقطة الدخول `main` التي تربط `DatabaseInitializer` و`ClinicApiServer` وتفتح المتصفح. |
-| `src/main/resources/web/` | 3 | الواجهة الرسومية (`index.html`, `app.css`, `app.js`) المستضافة عبر `ClinicApiServer`. |
+| المسار / الطبقة | عدد الملفات | عدد الأسطر | الحجم التقريبي | الوظيفة وعلاقته ببقية المشروع |
+| --- | :---: | :---: | :---: | --- |
+| الجذر (`build.bat`, `run.bat`, `config.properties`, `README.md`) + `.vscode/settings.json` | 5 | 116 | 4.0 KB | البناء، التشغيل، إعدادات القاعدة والمنفذ، إعدادات المحرر، والتوثيق. |
+| `lib/` (`postgresql-42.7.4.jar`, `gson-2.11.0.jar`, `jSerialComm-2.11.0.jar`) | 3 JAR | — | 2,216.8 KB | مشغّل JDBC لـ PostgreSQL، محلل JSON (Gson)، ومكتبة السيريال COM. |
+| `src/main/resources/schema.sql` | 1 | 69 | 2.3 KB | تعريف الجداول الخمسة والقيود والترحيل وأمان الصفوف RLS؛ يقرؤه `DatabaseInitializer`. |
+| `src/main/java/com/clinic/model/` | 13 | 648 | 21.6 KB | هرم المستخدمين، الصلاحيات، المصنع، الكيانات الأربعة، والتعدادات الأربعة. |
+| `src/main/java/com/clinic/config/` | 3 | 245 | 8.5 KB | قراءة الإعدادات، إدارة اتصال DB لكل خيط، وتهيئة القاعدة والجداول تلقائياً. |
+| `src/main/java/com/clinic/dao/` | 7 | 700 | 28.4 KB | واجهة `GenericDao<T>`، الأب المجرد `BaseDao<T>`، و5 كلاسات DAO للـ 5 جداول. |
+| `src/main/java/com/clinic/service/` | 2 | 93 | 3.5 KB | التشفير `PasswordUtil` وتوليد فواتير الاستشارة `BillingService`. |
+| `src/main/java/com/clinic/hardware/` | 2 | 262 | 9.0 KB | واجهة المراقب `DeviceListener` ومدير الاتصال التسلسلي `Esp32SerialManager`. |
+| `src/main/java/com/clinic/api/` | 1 | 605 | 29.0 KB | خادم HTTP المدمج + 30 مسار REST API (`ClinicApiServer`). |
+| `src/main/java/com/clinic/Main.java` | 1 | 74 | 2.7 KB | نقطة الدخول `main` التي تربط التهيئة والخادم وتفتح نافذة التطبيق. |
+| `src/main/resources/web/` (`index.html`, `app.css`, `app.js`) | 3 | 1,609 | 95.0 KB | الواجهة الرسومية العربية الكاملة المستضافة محلياً عبر `ClinicApiServer`. |
+| **إجمالي الكود المصدري (`src/` فقط)** | **33** | **4,305** | **197.6 KB** | **29 ملف Java (2,627 سطراً) + 3 ملفات Web (1,609 سطراً) + 1 ملف SQL (69 سطراً).** |
+| **إجمالي المشروع كاملاً (مع الجذر و`lib/`)** | **41** | **4,421** | **2.42 MB** | مشروع متكامل خفيف الوزن يعمل دون إنترنت. |
+
+> [!TIP]
+> **ليش اختارينا معمارية «Java محلي بدون Spring + واجهة Web محلية بدون React»؟**
+> 1. **مقابل Spring Boot + React/Angular:** تجنّبنا مئات الـ JARs ومجلد `node_modules` الضخم وزمن إقلاع بطيء؛ هنا التطبيق يقلع في أقل من ثانية بـ **3 مكتبات JAR فقط**، ويُظهر مبادئ OOP وJDBC وHTTP بوضوح تام دون «سحر» الإطارات المخفي.
+> 2. **مقابل JavaFX / Swing:** متصفح Chromium/Edge الموجود أصلاً في ويندوز يقدّم دعماً متفوقاً للغة العربية واتجاه RTL، وتخطيطاً مرناً بـ CSS Grid/Flexbox، وطباعة رسمية مثالية بـ `@media print` — وكل ذلك في نافذة تطبيق مستقلة (`--app=`) بدون حجم Electron الضخم (~150 MB).
+> 3. **المقايضة (Trade-off):** التوجيه في `ClinicApiServer` يُكتب يدوياً بـ `if/startsWith` وإدارة DOM في `app.js` يدوية؛ وهو مناسب جداً لحجم نظام عيادة (8 شاشات و30 مساراً) دون تعقيد إضافي.
 
 ---
 
 ## 1. ملفات الجذر، البناء، الإعدادات، وقاعدة البيانات
 
-### 1.1 ملف [config.properties](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/config.properties)
-- **المتغيرات (7 مفاتيح)**:
-  - `db.host=localhost`، `db.port=5432`، `db.name=clinic_db`، `db.user=postgres`، `db.password=KHkh0770`: بيانات الاتصال بـ PostgreSQL.
-  - `serial.port=COM3`، `serial.baud=115200`: المنفذ الافتراضي وسرعة الاتصال التسلسلي مع ESP32.
-- **العلاقة**: يقرؤه [AppConfig.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/config/AppConfig.java) مرة واحدة عند بدء التشغيل، وتُستخدم قيمه في `DatabaseConnection` و`DatabaseInitializer` و`ClinicApiServer`.
+### 1.1 ملف [config.properties](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/config.properties) (7 أسطر)
+- **المفاتيح السبعة:**
+  - `db.host=localhost` (L1)، `db.port=5432` (L2)، `db.name=clinic_db` (L3)، `db.user=postgres` (L4)، `db.password=KHkh0770` (L5).
+  - `serial.port=COM3` (L6)، `serial.baud=115200` (L7).
+- **ليش اختارينا ملف `config.properties` خارجي مع أولوية متغير البيئة `CLINIC_DB_PASSWORD`؟**
+  - حتى يتمكن فني العيادة من تغيير منفذ `COM` أو عنوان قاعدة البيانات بدون إعادة ترجمة الكود، بينما تتيح بيئات الإنتاج حقن كلمة المرور عبر متغير بيئة (`AppConfig.java` L49–L52) دون حفظها نصياً في الملف.
 
-### 1.2 ملف [build.bat](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/build.bat)
-- **آلية العمل خطوة بخطوة**:
-  1. يبحث عن `javac.exe` أولاً داخل `%JAVA_HOME%\bin`، وإذا لم يُضبط يبحث في `PATH`.
-  2. يمسح مجلد `out` بالكامل ويعيد إنشاءه لمنع بقاء ملفات `.class` قديمة.
-  3. يجمع مسارات كل ملفات `*.java` داخل `src\main\java` في ملف مؤقت `sources.txt` مع تحويل `\` إلى `/`.
-  4. يشغّل `javac --release 17 -encoding UTF-8 -cp "lib/*" -d out @sources.txt` لضمان التوافق مع Java 17+ ودعم النصوص العربية UTF-8.
-  5. يحذف `sources.txt` ثم ينسخ كل محتويات `src\main\resources\*` (`schema.sql` ومجلد `web/`) إلى `out\` حتى تصبح على الـ Classpath.
+### 1.2 ملف [build.bat](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/build.bat) (35 سطراً) و[run.bat](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/run.bat) (38 سطراً)
+- **آلية `build.bat`:**
+  1. يبحث عن `javac.exe` في `%JAVA_HOME%\bin` ثم في `PATH` (L4–L16).
+  2. يمسح مجلد `out` ويعيد إنشاءه لمنع بقاء ملفات `.class` قديمة من كلاسات محذوفة مثل `InvoiceType` (L18–L19).
+  3. يجمع كل `*.java` تحت `src\main\java` في ملف مؤقت `sources.txt` مع تحويل `\` إلى `/` (L20–L24).
+  4. يترجم بالأمر (L26): `"%JAVAC_CMD%" --release 17 -encoding UTF-8 -cp "lib/*" -d out @sources.txt`.
+  5. يحذف `sources.txt` وينسخ `src\main\resources\*` (`schema.sql` و`web/`) إلى `out\` (L31–L35).
+- **آلية `run.bat`:**
+  1. يثبّت مجلد العمل على مجلد السكربت (`cd /d "%~dp0"`, L3) ثم يستدعي `call build.bat` (L5–L6).
+  2. يكتشف JDK 17+ تلقائياً (يتخطى `jdk1.8*` إن كان Java 8 ما يزال مثبتاً في الجهاز، L14–L23).
+  3. يشغّل البرنامج (L33): `"%JAVA_CMD%" --enable-native-access=ALL-UNNAMED -cp "out;lib/*" com.clinic.Main %*`.
+  4. عند الخطأ يتوقف بـ `pause` فقط إذا لم تُمرّر وسائط CLI (`if "%~1"=="" pause`, L36) حتى لا يعلّق عند التشغيل الآلي مثل `run.bat --check`.
+- **ليش اختارينا `javac --release 17` + 3 JARs محلية + `--enable-native-access=ALL-UNNAMED` بدل Maven/Gradle؟**
+  - **مقابل Maven/Gradle:** يعمل في أي مختبر أو عيادة **بدون إنترنت نهائياً** (Zero Bootstrap Failure)، ولا يحتاج تحميل مستودعات خارجية؛ وعلم `--release 17` يضمن توافق الـ Bytecode مع JDK 17 حتى لو تُرجم المشروع على JDK 27 (كما في `.vscode/settings.json`).
+  - **ليش `-encoding UTF-8`؟** لأن Windows قد يستخدم ترميز `Cp1256`/`Cp1252` افتراضياً مما يشوّه الرسائل العربية داخل كود Java لو لم نُجبر UTF-8.
+  - **ليش `--enable-native-access=ALL-UNNAMED`؟** لأن JDK 24+ تقيّد تحميل المكتبات الأصلية JNI (`jSerialComm.dll`) بدون هذا العلم.
 
-### 1.3 ملف [run.bat](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/run.bat)
-- **آلية العمل**:
-  1. يثبّت مجلد العمل على مجلد المشروع عبر `cd /d "%~dp0"` لضمان قراءة `config.properties` و`out` و`lib` حتى عند التشغيل من خارج المجلد.
-  2. ينفّذ `call build.bat` أولاً لضمان أن النسخة المترجمة محدثة دائماً؛ إذا فشل البناء يتوقف (`if errorlevel 1 exit /b 1`).
-  3. يكتشف تلقائياً `java.exe` بإصدار **JDK 17+** (يفحص `JAVA_HOME` ثم `C:\Program Files\Java\jdk*` مع تخطي `jdk1.8*`، وإذا لم يجدهما يرجع للبحث عن `java.exe` في `PATH`).
-  4. يشغّل: `"%JAVA_CMD%" --enable-native-access=ALL-UNNAMED -cp "out;lib/*" com.clinic.Main %*`.
-     - لماذا `--enable-native-access=ALL-UNNAMED`؟ لأن Java 24+ تقيّد تحميل المكتبات الأصلية (`jSerialComm.dll`) بدون هذا العلم.
-     - `%*` يمرر أي وسيط مثل `--check` أو `--api` مباشرة إلى `Main.main(args)`.
-  5. عند خروج البرنامج بخطأ (`errorlevel 1`) وفي الوضع التفاعلي بدون وسائط (`if "%~1"=="" pause`) يوقف النافذة ليقرأ المستخدم رسالة الخطأ.
+### 1.3 ملف [.vscode/settings.json](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/.vscode/settings.json) (12 سطراً) و[README.md](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/README.md) (24 سطراً)
+- `.vscode/settings.json`: يضبط `sourcePaths` (`src/main/java`, `src/main/resources`)، `outputPath` (`out`)، `referencedLibraries` (`lib/**/*.jar`)، `files.encoding: "utf8"`، ومسار `jdk-27` المحلي.
+- `README.md`: دليل تشغيل سريع يسرد المتطلبات والحسابات الافتراضية الثلاثة وشاشات النظام الثمانية.
 
-### 1.4 ملف [.vscode/settings.json](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/.vscode/settings.json) و[README.md](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/README.md)
-- `.vscode/settings.json`: يضبط مسارات المصدر (`src/main/java`, `src/main/resources`)، مسار الإخراج (`out`)، المكتبات (`lib/**/*.jar`)، `JDK 27`، وترميز `utf8` لبيئة VS Code.
-- `README.md`: توثيق سريع لمتطلبات التشغيل والحسابات الافتراضية ومكونات المشروع.
-
-### 1.5 مخطط قاعدة البيانات [schema.sql](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/resources/schema.sql)
+### 1.4 مخطط قاعدة البيانات [schema.sql](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/resources/schema.sql) (69 سطراً)
 
 ```mermaid
 erDiagram
@@ -135,7 +144,7 @@ erDiagram
         INT patient_id FK
         INT doctor_id FK
         TIMESTAMP appointment_time
-        VARCHAR status "SCHEDULED/WAITING/IN_PROGRESS/COMPLETED/CANCELLED"
+        VARCHAR status "CHECK 5 states"
         TIMESTAMP checked_in_at
         VARCHAR priority "NORMAL/URGENT/EMERGENCY"
         TEXT reason
@@ -147,7 +156,6 @@ erDiagram
     invoices {
         SERIAL id PK
         INT patient_id FK
-        VARCHAR type "CONSULTATION/TREATMENT/OTHER"
         INT reference_id
         NUMERIC amount "NUMERIC(10,2)"
         VARCHAR status "UNPAID/PAID"
@@ -165,17 +173,26 @@ erDiagram
     }
 ```
 
-- **أهم الشروط والقيود في `schema.sql`**:
-  - `CREATE TABLE IF NOT EXISTS` وجمل التحديث الآمنة (`ALTER TABLE`) تجعل السكربت **Idempotent** (آمن للتشغيل عند كل إقلاع بدون حذف البيانات)، وتشمل تحديداً تحديث القيود والأعمدة: `users_role_check`، وإضافة `appointments.checked_in_at` و`appointments.priority (DEFAULT 'NORMAL')` و`appointments.treatment_notes`، وتحديث `appointments_status_check` و`appointments_priority_check` و`invoices_type_check`.
-  - `ON DELETE CASCADE` على `patient_id` في `appointments` و`invoices` و`vital_signs`: عند حذف مريض تُحذف مواعيده وفواتيره وقياسات نبضه تلقائياً دون تعارض Foreign Key (مع ملاحظة أن `vital_signs.patient_id` يقبل `NULL` بخلاف `appointments.patient_id` و`invoices.patient_id` الـ `NOT NULL`، بينما مفاتيح `users(id)` لا تستخدم `CASCADE` لحفظ سجل الموظفين والأطباء).
-  - `NUMERIC(10, 2)` لـ `consultation_fee` و`invoices.amount`: يضمن دقة مالية عشرية مطلقة (تطابق `BigDecimal` في Java).
-  - `CHECK` constraints تحمي البيانات على مستوى قاعدة البيانات نفسها حتى لو جاءت من خارج التطبيق.
+#### تفاصيل الجداول الخمسة والقيود والترحيل والأمان:
+1. **`users` (L1–L12):** `id` (`SERIAL PK`), `username` (`VARCHAR(50) UNIQUE NOT NULL`), `password_hash` (`VARCHAR(128) NOT NULL`), `salt` (`VARCHAR(64) NOT NULL`), `full_name` (`VARCHAR(120) NOT NULL`), `role` (`CHECK IN ('ADMIN','RECEPTIONIST','DOCTOR')`), `specialty`, `consultation_fee NUMERIC(10,2) DEFAULT 0`, `active BOOLEAN DEFAULT TRUE`, `created_at TIMESTAMP DEFAULT now()`.
+2. **`patients` (L14–L26):** `id` (`PK`), `full_name NOT NULL`, `national_id UNIQUE`, `gender`, `birth_date DATE`, `phone`, `address`, `blood_type`, `rfid_uid VARCHAR(32) UNIQUE`, `notes TEXT`, `created_at`.
+3. **`appointments` (L28–L41):** `id` (`PK`), `patient_id NOT NULL REFERENCES patients(id) ON DELETE CASCADE`, `doctor_id NOT NULL REFERENCES users(id)` (**بدون CASCADE**)، `appointment_time NOT NULL`, `status CHECK IN ('SCHEDULED','WAITING','IN_PROGRESS','COMPLETED','CANCELLED')`, `checked_in_at`, `priority DEFAULT 'NORMAL' CHECK IN ('NORMAL','URGENT','EMERGENCY')`, `reason`, `diagnosis`, `treatment_notes`, `created_by REFERENCES users(id)`, `created_at`.
+4. **`invoices` (L43–L53) + الترحيل (L55):** `id` (`PK`), `patient_id NOT NULL REFERENCES patients(id) ON DELETE CASCADE`, `reference_id INT` (رقم الموعد المرتبط)، `amount NUMERIC(10,2) NOT NULL`, `status CHECK IN ('UNPAID','PAID')`, `description TEXT`, `created_by REFERENCES users(id)`, `created_at`, `paid_at TIMESTAMP`.
+   - **L55:** `ALTER TABLE invoices DROP COLUMN IF EXISTS type;` — ترحيل آمن متكرر التشغيل (Idempotent) لإزالة العمود القديم `type` من قواعد البيانات الموجودة مسبقاً.
+5. **`vital_signs` (L57–L63):** `id` (`PK`), `patient_id REFERENCES patients(id) ON DELETE CASCADE` (يقبل `NULL` لقياس سريع غير مرتبط بمريض)، `heart_rate INT NOT NULL`, `measured_by REFERENCES users(id)`, `measured_at DEFAULT now()`.
+6. **تفعيل أمان مستوى الصف RLS (L65–L69):** `ALTER TABLE public.<table> ENABLE ROW LEVEL SECURITY;` على الجداول الخمسة جميعاً.
+
+> [!TIP]
+> **ليش اختارينا هذه التصميمات في قاعدة البيانات؟**
+> 1. **ليش PostgreSQL بدل SQLite أو MySQL؟** لأن PostgreSQL يدعم قفل الصفوف التزامني `FOR UPDATE SKIP LOCKED` لطابور المرضى، و`COUNT(...) FILTER (WHERE ...)` للتقارير، و`ILIKE` للبحث، و`ROW LEVEL SECURITY`، وقيود `CHECK` الحقيقية بصرامة عالية.
+> 2. **ليش `NUMERIC(10, 2)` + `BigDecimal` بدل `DOUBLE`؟** لأن الأرقام العشرية الثنائية (`double`) تسبب أخطاء تقريب مثل `0.1 + 0.2 = 0.30000000000000004` مما يفسد مجاميع الإيرادات المالية، بينما `NUMERIC` و`BigDecimal` يحفظان الدقة العشرية المطلقة.
+> 3. **ليش `ON DELETE CASCADE` على `patients(id)` ولكن بدون `CASCADE` على `users(id)`؟** لأن المريض يملك مواعيده وفواتيره وقياسات نبضه، فحذف ملف مريض مكرر يجب ألا يترك سجلات يتيمة؛ أما حذف طبيب أو موظف بـ `CASCADE` فسيُدمّر التاريخ الطبي والمالي لمئات المرضى الآخرين! لذلك نستخدم تعطيل الحساب (`active = FALSE`) للموظفين ولا يوجد مسار `DELETE /api/users/{id}` أصلاً.
+> 4. **ليش حذفنا عمود `type` وكلاس `InvoiceType`؟** لأن النظام لا يضم صيدلية؛ وبعد حذف النوعين غير المرتبطين (`TREATMENT` و`OTHER`) بقيت قيمة وحيدة هي `CONSULTATION` (صفر معلومات جديدة)، بينما `reference_id` يميّز فواتير المعاينات التلقائية و`description` يغطي أي تفاصيل إضافية بمرونة.
+> 5. **ليش `ENABLE ROW LEVEL SECURITY`؟** كطبقة حماية إضافية (Defense-in-Depth) تمنع أي وصول غير مصرح به لو استُضيفت القاعدة على مزود مُدار (مثل Supabase)، بينما يعمل مالك الجداول (`postgres`) بشكل طبيعي عبر JDBC.
 
 ---
 
-## 2. طبقة النماذج والـ OOP (`src/main/java/com/clinic/model/`)
-
-هذا المجلد هو **قلب الـ OOP في المشروع**؛ كل الطبقات الأخرى (`dao`, `service`, `api`) تعتمد على كائناته.
+## 2. طبقة النماذج والـ OOP (`src/main/java/com/clinic/model/` — 13 ملفاً، 648 سطراً)
 
 ```mermaid
 classDiagram
@@ -236,7 +253,7 @@ classDiagram
     class Invoice {
         -int id
         -int patientId
-        -InvoiceType type
+        -Integer referenceId
         -BigDecimal amount
         -InvoiceStatus status
     }
@@ -254,114 +271,61 @@ classDiagram
     User --> Role
     User --> Permission
     Appointment --> AppointmentStatus
-    Invoice --> InvoiceType
     Invoice --> InvoiceStatus
 ```
 
-### 2.1 التعدادات الخمسة (Enums — Type Safety)
-1. **[Role.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Role.java)**: القيم `ADMIN`, `RECEPTIONIST`, `DOCTOR`. يمنع استخدام نصوص عشوائية للأدوار، ويُستخدم في `User`, `UserFactory`, `UserDao`, `ClinicApiServer`.
-2. **[Permission.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Permission.java)**: القيم الثمانية: `MANAGE_USERS`, `MANAGE_PATIENTS`, `MANAGE_APPOINTMENTS`, `VIEW_OWN_APPOINTMENTS`, `MANAGE_BILLING`, `VIEW_REPORTS`, `RFID_LOOKUP`, `MEASURE_HEART_RATE`. يمثل نظام الصلاحيات الدقيق (RBAC).
-3. **[AppointmentStatus.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/AppointmentStatus.java)**: دورة حياة الموعد: `SCHEDULED` (مجدول) → `WAITING` (في الطابور) → `IN_PROGRESS` (عند الطبيب) → `COMPLETED` (مكتمل) أو `CANCELLED` (ملغى).
-4. **[InvoiceStatus.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/InvoiceStatus.java)**: حالتا الفاتورة `UNPAID` و`PAID`.
-5. **[InvoiceType.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/InvoiceType.java)**: أنواع الفواتير `CONSULTATION` (استشارة)، `TREATMENT` (وصفة الطبيب)، `OTHER` (أخرى).
+### 2.1 التعدادات الأربعة (`Enums` — Type Safety)
+1. **[Role.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Role.java) (7 أسطر):** `ADMIN`, `RECEPTIONIST`, `DOCTOR`.
+2. **[Permission.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Permission.java) (12 سطراً):** `MANAGE_USERS`, `MANAGE_PATIENTS`, `MANAGE_APPOINTMENTS`, `VIEW_OWN_APPOINTMENTS`, `MANAGE_BILLING`, `VIEW_REPORTS`, `RFID_LOOKUP`, `MEASURE_HEART_RATE`.
+3. **[AppointmentStatus.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/AppointmentStatus.java) (9 أسطر):** `SCHEDULED`, `WAITING`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`.
+4. **[InvoiceStatus.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/InvoiceStatus.java) (6 أسطر):** `UNPAID`, `PAID`.
 
-### 2.2 هرم المستخدمين والمصنع (Inheritance + Abstraction + Polymorphism + Factory)
+### 2.2 هرم المستخدمين والمصنع (`Inheritance + Abstraction + Polymorphism + Factory`)
+- **[User.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/User.java) (87 سطراً):** `public abstract class User` (L10). 7 حقول `private` (L11–L17)، دالتان مجردتان `getRole()` (L19) و`getPermissions()` (L21)، ودالة تعدد الأشكال `hasPermission(Permission)` (L23) التي تستدعي `getPermissions().contains(permission)` حسب نوع الابن وقت التشغيل، و`toString()` (L84).
+- **[Admin.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Admin.java) (18 سطراً):** `extends User`؛ `PERMISSIONS = EnumSet.allOf(Permission.class)` (L7 — كل الصلاحيات الثمانية).
+- **[Receptionist.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Receptionist.java) (24 سطراً):** `extends User`؛ `PERMISSIONS = EnumSet.of(MANAGE_PATIENTS, MANAGE_APPOINTMENTS, MANAGE_BILLING, RFID_LOOKUP, MEASURE_HEART_RATE)` (L7–L13 — 5 صلاحيات؛ بدون إدارة المستخدمين وبدون تبويب التقارير المستقل).
+- **[Doctor.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Doctor.java) (48 سطراً):** `extends User`؛ `PERMISSIONS = EnumSet.of(VIEW_OWN_APPOINTMENTS, RFID_LOOKUP, MEASURE_HEART_RATE)` (L8–L12). يضيف `specialty` (L14) و`consultationFee = BigDecimal.ZERO` (L15) مع حماية `null` في `setConsultationFee` (L39–L41) وتخصيص `toString()` (L44–L47).
+- **[UserFactory.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/UserFactory.java) (20 سطراً):** `public final class` بمُنشئ خاص؛ `create(Role)` (L10–L19) ترفض `null` بـ `IllegalArgumentException` وتستخدم **Java 17 Exhaustive Switch Expression** (L14–L18) لإرجاع `Admin` أو `Receptionist` أو `Doctor`.
 
-#### [User.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/User.java)
-- **النوع ومبادئ OOP**: `public abstract class User` — يطبق **Abstraction** (لا يمكن إنشاء `new User()` مباشرة)، **Encapsulation** (كل الحقول الـ 7 `private` مع Getters/Setters)، و**Polymorphism** (الدالة `hasPermission(Permission)` تستدعي الدالة المجردة `getPermissions()` التي تُنفَّذ حسب نوع الابن الفعلي وقت التشغيل).
-- **المتغيرات**: `id (int)`, `username (String)`, `passwordHash (String)`, `salt (String)`, `fullName (String)`, `active (boolean = true)`, `createdAt (LocalDateTime)`.
-- **الدوال والشروط**:
-  - `public abstract Role getRole()` و`public abstract Set<Permission> getPermissions()`: تجبر كل كلاس ابن على تعريف دوره وصلاحياته.
-  - `hasPermission(Permission)`: تعيد `getPermissions().contains(permission)`.
-  - `toString()` (`@Override`): إذا كان `fullName != null` تعيد `fullName + " (" + getRole() + ")"` وإلا تعيد `username`.
+> [!TIP]
+> **ليش اختارينا هرم `abstract User` + `UserFactory` + `EnumSet` بدل كلاس `User` مسطّح أو جداول صلاحيات في القاعدة؟**
+> 1. **تغليف حالة الطبيب:** `specialty` و`consultationFee` تخص الطبيب فقط؛ فصلها في `Doctor` يمنع تشتت الحقول.
+> 2. **كفاءة `EnumSet`:** يُخزَّن داخلياً كـ Bit-Vector (متجه بتات)، ففحص `hasPermission()` يتم بعملية بتّية واحدة بزمن `O(1)` وذاكرة شبه معدومة.
+> 3. **أمان الترجمة (Compile-Time Exhaustiveness):** لو أضفنا دوراً رابعاً في `Role` مستقبلاً، سيجبرنا المترجم في `UserFactory` (`switch`) على معالجته فوراً.
+> 4. **المقايضة:** الصلاحيات ثابتة لكل دور وقت الترجمة (لا يمكن للمدير منح صلاحية فردية مخصصة لموظف واحد بدون تعديل الكود)، وهو الأنسب والأبسط لعيادة بـ 3 أدوار واضحة.
 
-#### [Admin.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Admin.java)
-- **النوع وOOP**: `public class Admin extends User` — **Inheritance + Polymorphism**.
-- **المتغير**: `private static final Set<Permission> PERMISSIONS = EnumSet.allOf(Permission.class)` — يمنح المدير **جميع** الصلاحيات الثمانية بكفاءة عالية (ثابت مشترك `static final` على مستوى الكلاس).
-- **الدوال**: `@Override getRole()` يعيد `Role.ADMIN`، و`@Override getPermissions()` يعيد `PERMISSIONS`.
-
-#### [Doctor.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Doctor.java)
-- **النوع وOOP**: `public class Doctor extends User` — **Inheritance + Polymorphism + Encapsulation** (يضيف خصائص خاصة بالطبيب فقط لا يحتاجها المدير أو الاستقبال).
-- **المتغيرات**:
-  - `PERMISSIONS`: `VIEW_OWN_APPOINTMENTS`, `RFID_LOOKUP`, `MEASURE_HEART_RATE`.
-  - `specialty (String)`: التخصص الطبي.
-  - `consultationFee (BigDecimal = BigDecimal.ZERO)`: أجرة الاستشارة.
-- **الدوال والشروط**:
-  - `setConsultationFee(BigDecimal)`: شرط حماية `consultationFee != null ? consultationFee : BigDecimal.ZERO` يمنع `NullPointerException` في الفوترة.
-  - `toString()` (`@Override`): يخصّص النص للطبيب بإلحاق `" - " + specialty` إذا كان التخصص غير فارغ.
-
-#### [Receptionist.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Receptionist.java)
-- **النوع وOOP**: `public class Receptionist extends User` — **Inheritance + Polymorphism**.
-- **الصلاحيات (`PERMISSIONS`)**: `MANAGE_PATIENTS`, `MANAGE_APPOINTMENTS`, `MANAGE_BILLING`, `RFID_LOOKUP`, `MEASURE_HEART_RATE` (5 من أصل 8 صلاحيات؛ لا يملك `MANAGE_USERS` ولا `VIEW_OWN_APPOINTMENTS` ولا `VIEW_REPORTS`، علماً أنه يستطيع استدعاء `/api/reports/summary` لتشغيل رسوم صفحة المالية بفضل `requireAny(MANAGE_BILLING, VIEW_REPORTS)` بينما تبويب «التقارير» المستقل مخفي عنه في `ROLE_PAGES`).
-
-#### [UserFactory.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/UserFactory.java)
-- **النوع وOOP**: `public final class UserFactory` بـ constructor خاص (`private UserFactory()`) — يطبق **Factory Pattern**.
-- **الدالة والشرط**: `public static User create(Role role)`:
-  - شرط: إذا `role == null` يرمي `IllegalArgumentException`.
-  - `switch (role)` يعيد `new Admin()` أو `new Receptionist()` أو `new Doctor()` بنوع مرجعي `User` (**Upcasting / Polymorphism**).
-- **لماذا؟** حتى لا يتكرر `if/switch` إنشاء المستخدمين في `UserDao.map` و`ClinicApiServer.users`، وعند إضافة دور جديد نعدّل مكاناً واحداً فقط.
-
-### 2.3 كيانات العمل الأربعة (Domain Entities — Encapsulation & Composition)
-
-#### [Patient.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Patient.java)
-- **المتغيرات (11 حقلاً `private`)**: `id`, `fullName`, `nationalId`, `gender`, `birthDate (LocalDate)`, `phone`, `address`, `bloodType`, `rfidUid`, `notes`, `createdAt (LocalDateTime)`.
-- **المنطق والشروط داخل الكلاس**:
-  - `getAge()`: خاصية محسوبة (**Derived Property**) — إذا `birthDate == null` تعيد `null`، وإلا تحسب `Period.between(birthDate, LocalDate.now()).getYears()`.
-  - `setRfidUid(String)`: **Data Normalization** — إذا كانت القيمة غير فارغة تقوم بـ `trim().toUpperCase()`، وإلا تخزّن `null` (حتى لا يتكرر فراغ `""` مع قيد `UNIQUE` في PostgreSQL).
-  - `toString()`: إذا `id == 0` تعيد `fullName` أو `"Walk-in (anonymous)"`، وإلا تضيف `[nationalId]` إن وُجد.
-
-#### [Appointment.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Appointment.java)
-- **المتغيرات (14 حقلاً `private`)**: `id`, `patientId`, `patientName` (من `JOIN`), `doctorId`, `doctorName` (من `JOIN`), `appointmentTime`, `status (AppointmentStatus = SCHEDULED)`, `priority (String = "NORMAL")`, `checkedInAt`, `reason`, `diagnosis`, `treatmentNotes` (وصفة الطبيب النصية), `createdBy (Integer)`, `createdAt`.
-- **الشرط المهم**: `setPriority(String)` يحوّل أي قيمة `null` أو فارغة إلى `"NORMAL"`، وإلا يطبّق `trim().toUpperCase()`.
-- **مبدأ OOP**: **Encapsulation + Composition** (يرتبط بـ `AppointmentStatus` ويمثل العلاقة بين `Patient` و`Doctor`).
-
-#### [Invoice.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Invoice.java)
-- **المتغيرات (11 حقلاً `private`)**: `id`, `patientId`, `patientName`, `type (InvoiceType = OTHER)`, `referenceId (Integer — رقم الموعد المرتبط)`, `amount (BigDecimal = ZERO)`, `status (InvoiceStatus = UNPAID)`, `description`, `createdBy (Integer)`, `createdAt`, `paidAt`.
-- **الشرط المهم**: `setAmount(BigDecimal)` يمنع القيم `null` بتحويلها إلى `BigDecimal.ZERO`.
-
-#### [VitalSign.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/VitalSign.java)
-- **المتغيرات (7 حقول `private`)**: `id (int)`, `patientId (Integer — يقبل null لقياس سريع بدون مريض)`, `patientName`, `heartRate (int)`, `measuredBy (Integer)`, `measuredByName`, `measuredAt (LocalDateTime)`.
-- **لماذا `Integer` بدل `int` لـ `patientId` و`measuredBy`؟** لأنها أعمدة تقبل `NULL` في قاعدة البيانات.
+### 2.3 الكيانات الأربعة (Domain Entities)
+- **[Patient.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Patient.java) (119 سطراً):** 11 حقلاً `private` (L8–L18).
+  - `getAge()` (L60–L65): **خاصية مشتقة (Derived Property)** تحسب العمر حياً بـ `Period.between(birthDate, LocalDate.now()).getYears()` — **ليش؟** لأن تخزين العمر كرقم ثابت في القاعدة يصبح خاطئاً بعد كل عيد ميلاد!
+  - `setRfidUid(String)` (L95–L97): تطبيع تلقائي (`trim().toUpperCase()` أو `null` للفارغ) لحماية قيد `UNIQUE`.
+  - `toString()` (L115–L118): يعيد `fullName` متبوعاً بـ `[nationalId]` إن وُجد.
+- **[Appointment.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Appointment.java) (132 سطراً):** 14 حقلاً `private` (L6–L19) مع تطبيع `setPriority` (L81–L83: يحوّل الفارغ إلى `"NORMAL"` وإلا `trim().toUpperCase()`).
+- **[Invoice.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/Invoice.java) (97 سطراً):** 10 حقول `private` (L7–L16)، و`setAmount` (L54–L56) تحمي من `null` بتحويله إلى `BigDecimal.ZERO`.
+- **[VitalSign.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/model/VitalSign.java) (69 سطراً):** 7 حقول `private` (L6–L12)؛ استخدام `Integer` (وليس `int`) لـ `patientId` و`measuredBy` لأنها تقبل `NULL` في القاعدة.
 
 ---
 
-## 3. طبقة الإعدادات والاتصال (`src/main/java/com/clinic/config/`)
+## 3. طبقة الإعدادات والاتصال (`src/main/java/com/clinic/config/` — 3 ملفات، 245 سطراً)
 
-### 3.1 [AppConfig.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/config/AppConfig.java)
-- **مبدأ OOP / Pattern**: **Eager Singleton Pattern** (`private static final AppConfig INSTANCE = new AppConfig()`, `private AppConfig()`, `public static AppConfig getInstance()`) + **Method Overloading** (`getJdbcUrl()` و`getJdbcUrl(String databaseName)`).
-- **المتغيرات**: `INSTANCE`, `props (Properties)`.
-- **الدوال والشروط**:
-  - المُنشئ: يفحص `Files.exists(Path.of("config.properties"))` ويحمّل المفاتيح في `props`، وإن فشل يطبع تحذيراً ولا يسقط التطبيق (يعتمد على القيم الافتراضية).
-  - `getDbHost()` (`"localhost"`), `getDbPort()` (`5432` مع `try/catch NumberFormatException`), `getDbName()` (`"clinic_db"`), `getDbUser()` (`"postgres"`).
-  - `getDbPassword()`: يتحقق أولاً من متغير البيئة `System.getenv("CLINIC_DB_PASSWORD")`؛ إن وُجد يُفضَّل على `config.properties` (ممارسة أمان أفضل).
-  - `getSerialPort()` (`"COM3"`), `getSerialBaud()` (`115200` مع معالجة خطأ التحويل).
-  - `getJdbcUrl(String)` و`getJdbcUrl()`: يبنيان رابط `jdbc:postgresql://host:port/db`.
-
-### 3.2 [DatabaseConnection.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/config/DatabaseConnection.java)
-- **مبدأ OOP / Pattern**: **Lazy Thread-Safe Singleton** (`private static DatabaseConnection instance` + `public static synchronized DatabaseConnection getInstance()` + `final class`).
-- **المتغيرات**:
-  - `connections (ThreadLocal<Connection>)`: يمنح كل خيط (Thread) في الـ HTTP Server اتصاله الخاص لمنع تصادم الـ Transactions بين الطلبات المتزامنة!
-  - `lastValidatedAt (ThreadLocal<Long>)`: يحفظ آخر وقت تم فيه فحص صلاحية الاتصال (تحسين أداء كبير).
-  - `openConnections (Set<Connection> = ConcurrentHashMap.newKeySet())`: يسجل جميع الاتصالات المفتوحة ليغلقها `closeAll()` عند إيقاف التطبيق.
-- **الدوال والشروط**:
-  - `getConnection()`: يفحص `needsValidation = (lastCheck == null || (now - lastCheck) > 15_000L)`. يعيد فتح اتصال جديد فقط إذا كان `connection == null` أو `isClosed()` أو (مرّ أكثر من 15 ثانية و`!connection.isValid(1)`). هذا يوفّر رحلة شبكة إلى PostgreSQL في كل استعلام ويجعل الواجهة سريعة جداً.
-  - `closeAll()`: يُستدعى من `ShutdownHook` في `Main.java` ليغلق جميع الاتصالات وينظف الـ `ThreadLocal`.
-
-### 3.3 [DatabaseInitializer.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/config/DatabaseInitializer.java)
-- **النوع**: `public final class` (Utility Class بمُنشئ `private`).
-- **الدوال وتسلسل التهيئة**:
-  1. `init()`: النقطة الرئيسية التي يستدعيها `Main` ← تنفّذ `ensureDatabaseExists()` ← تجلب اتصال `DatabaseConnection` ← تشغّل `runSchema(conn)` ← تشغّل `seedInitialData(conn)` وتعيد عدد المستخدمين.
-  2. `ensureDatabaseExists()`:
-     - شرط أمان: `if (!dbName.matches("[a-zA-Z0-9_]+"))` يرمي `SQLException` لمنع حقن SQL في `CREATE DATABASE`.
-     - يتصل بقاعدة النظام الافتراضية `"postgres"`، يفحص `pg_database` عبر `PreparedStatement`، وإذا لم تكن `clinic_db` موجودة ينشئها تلقائياً.
-  3. `runSchema(conn)` + `loadSchemaResource()`: يقرأ `/schema.sql` من الـ Classpath بترميز UTF-8، يقسمه عند `;`، وينفذ كل جملة غير فارغة.
-  4. `seedInitialData(conn)` + `insertUser(...)`: يعدّ صفوف `users`؛ **فقط إذا كان العدد `0`** يزرع الحسابات الافتراضية الثلاثة (`admin`/`admin123`, `reception`/`rec123`, `doctor`/`doc123` بأجرة `25000`) مشفّرة عبر `PasswordUtil`.
+1. **[AppConfig.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/config/AppConfig.java) (73 سطراً — Eager Singleton + Overloading):**
+   - يحمّل `config.properties` مرة واحدة عند بدء البرنامج مع قيم افتراضية آمنة (`localhost`, `5432`, `clinic_db`, `postgres`, `COM3`, `115200`) وحماية ضد `NumberFormatException` (L33–L39, L58–L64).
+   - `getJdbcUrl()` (L70) و`getJdbcUrl(String databaseName)` (L66): **Method Overloading** يسمح بالاتصال بقاعدة `postgres` الإدارية عند التهيئة وبقاعدة `clinic_db` عند التشغيل.
+2. **[DatabaseConnection.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/config/DatabaseConnection.java) (56 سطراً — Lazy Thread-Safe Singleton + `ThreadLocal`):**
+   - الحقول (L13–L16): `instance`، `connections (ThreadLocal<Connection>)`، `lastValidatedAt (ThreadLocal<Long>)`، و`openConnections (ConcurrentHashMap.newKeySet())`.
+   - `getConnection()` (L28–L43): يفحص `needsValidation = (lastCheck == null || (now - lastCheck) > 15_000L)` ويعيد فتح الاتصال تلقائياً فقط إذا كان `null` أو مغلقاً أو فشل `isValid(1)` عند مرور 15 ثانية.
+   - `closeAll()` (L45–L55): يغلق كل الاتصالات المسجلة في `openConnections` عند الإغلاق.
+   > [!TIP]
+   > **ليش `ThreadLocal<Connection>` مع فحص كل 15 ثانية بدل اتصال وحيد مشترك أو HikariCP؟**
+   > - **مقابل اتصال واحد مشترك:** الخادم يعمل بـ 8 خيوط HTTP + خيط قارئ ESP32؛ مشاركة اتصال JDBC واحد بين خيطين تؤدي لتداخل الـ `ResultSet` وفساد المعاملات عند استدعاء `setAutoCommit(false)` في `callNext()`.
+   > - **مقابل HikariCP:** تجنّبنا إضافة JAR إضافي ومكتبة SLF4J لتطبيق محلي عدد خيوطه محصور أصلاً بحد أقصى 9 خيوط (أقل بكثير من حد PostgreSQL الافتراضي 100 اتصال).
+   > - **ليش فحص كل 15 ثانية؟** استدعاء `isValid(1)` في كل استعلام يضاعف عدد رحلات الشبكة (تقرير واحد ينفّذ ~9 استعلامات)؛ الفحص كل 15 ثانية يعطي سرعة فورية مع تعافٍ تلقائي لو أُعيد تشغيل PostgreSQL أو استيقظ الحاسوب من السكون.
+3. **[DatabaseInitializer.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/config/DatabaseInitializer.java) (116 سطراً):**
+   - `init()` (L23–L28) ← `ensureDatabaseExists()` (L30–L53: يتحقق من اسم القاعدة بالـ Regex `[a-zA-Z0-9_]+` لمنع حقن SQL في `CREATE DATABASE` لأن أسماء القواعد لا تقبل `?` في JDBC) ← `runSchema()` (L55–L66) + `loadSchemaResource()` (L68–L79) ← `seedInitialData()` (L81–L96) + `insertUser()` (L98–L115: يزرع `admin/admin123`, `reception/rec123`, `doctor/doc123` فقط عندما يكون عدد المستخدمين `0`).
+   - **ليش التهيئة التلقائية بدل تشغيل `psql` يدوياً أو Flyway؟** لتجربة تشغيل بنقرة واحدة (`run.bat`) على أي جهاز PostgreSQL جديد؛ مع مقايضة أن التقسيم على `;` لا يدعم كتل PL/pgSQL المعقدة (`DO $$...$$`).
 
 ---
 
-## 4. طبقة الوصول لقاعدة البيانات (`src/main/java/com/clinic/dao/`)
-
-هذه الطبقة مثال عملي متكامل على **Abstraction + Generics + Inheritance + Template Method Pattern + DRY**.
+## 4. طبقة الوصول لقاعدة البيانات (`src/main/java/com/clinic/dao/` — 7 ملفات، 700 سطر)
 
 ```mermaid
 classDiagram
@@ -395,330 +359,214 @@ classDiagram
     BaseDao <|-- VitalSignDao
 ```
 
-### 4.1 [GenericDao.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/dao/GenericDao.java)
-- **مبدأ OOP**: **Interface + Generics (`<T>`)** — يعرّف عقد CRUD الموحّد (`findById`, `findAll`, `insert`, `update`, `delete`) لأي كيان في النظام.
+### 4.1 [GenericDao.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/dao/GenericDao.java) (19 سطراً) و[BaseDao.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/dao/BaseDao.java) (108 أسطر)
+- **`GenericDao<T>`:** يوحّد عقد الـ CRUD (`findById`, `findAll`, `insert`, `update`, `delete`) بسلامة أنواع عبر Generics.
+- **`BaseDao<T>` (Template Method Pattern):**
+  - تدير `queryOne` (L29), `queryList` (L38), `queryInt` (L51), `queryDecimal` (L60), `executeUpdate` (L69), و`executeInsert` (L76 مع `Statement.RETURN_GENERATED_KEYS`) دورة حياة `PreparedStatement` و`ResultSet` كاملة بـ `try-with-resources`، وتستدعي `abstract T map(ResultSet rs)` (L27) التي ينفذها كل ابن.
+  - `getNullableInt` (L86): تفحص `rs.wasNull()` لأن `rs.getInt()` يعيد `0` عند `NULL`!
+  - `bind` (L96–L106): تحوّل `LocalDate` و`LocalDateTime` تلقائياً بـ Pattern Matching (`p instanceof LocalDate d`) وتمنع **SQL Injection** بالكامل.
+- **ليش `BaseDao<T>` مع JDBC مباشر بدل Hibernate/JPA؟** لأن JPA يضيف عشرات الـ JARs ومشاكل `LazyInitializationException` واستعلامات N+1 الخفية، بينما JDBC المباشر يمنحنا تحكماً كاملاً في ميزات PostgreSQL المتقدمة (`FOR UPDATE SKIP LOCKED`, `FILTER`, `ILIKE`, `COALESCE`) مع كود شفاف وسهل الشرح.
 
-### 4.2 [BaseDao.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/dao/BaseDao.java)
-- **مبدأ OOP**: **Abstract Class + Generics + Template Method Pattern**.
-- **كيف يعمل Template Method هنا؟** الدوال `queryOne` و`queryList` في الأب تدير كامل خطوات JDBC (فتح `PreparedStatement`، ربط المعاملات عبر `bind`، تنفيذ الاستعلام، إغلاق الموارد بـ `try-with-resources`) ثم تستدعي الدالة المجردة `map(rs)` التي ينفذها كل كلاس ابن بطريقته الخاصة لتحويل الصف إلى كائن (`Patient`, `User`, `Appointment`, `Invoice`, `VitalSign`).
-- **شرح الدوال**:
-  - `conn()`: تجلب اتصال الـ Thread الحالي من `DatabaseConnection.getInstance()`.
-  - `queryOne(sql, params...)` / `queryList(sql, params...)`: ترجع كائناً واحداً (أو `null`) أو قائمة كائنات.
-  - `queryInt(sql, params...)` / `queryDecimal(sql, params...)`: للاستعلامات التجميعية (`COUNT(*)`, `SUM(amount)`).
-  - `executeUpdate(sql, params...)`: تنفذ `UPDATE`/`DELETE` وتعيد عدد الصفوف المتأثرة.
-  - `executeInsert(sql, params...)`: تنفذ `INSERT` مع `Statement.RETURN_GENERATED_KEYS` وتعيد الـ `id` المولّد تلقائياً.
-  - `getNullableInt(rs, col)`: تحل مشكلة JDBC حيث `rs.getInt` يعيد `0` عند `NULL` عبر فحص `rs.wasNull()`.
-  - `getLocalDateTime(rs, col)`: تحوّل `Timestamp` بأمان إلى `LocalDateTime` أو `null`.
-  - `bind(ps, params...)`: تربط المعاملات تلقائياً (تحوّل `LocalDate` إلى `java.sql.Date` و`LocalDateTime` إلى `Timestamp` والباقي عبر `ps.setObject`) لمنع SQL Injection بالكامل.
-
-### 4.3 الكلاسات الخمسة الوارثة من `BaseDao<T>`
-
-1. **[UserDao.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/dao/UserDao.java)** (`extends BaseDao<User>`):
-   - `findById`, `findByUsername`, `findAll`, `delete`: استعلامات مباشرة بسطر واحد عبر `BaseDao`.
-   - `updatePasswordCredentials(userId, hash, salt)`: تُستخدم عند الترقية التلقائية لكلمات المرور من SHA-256 إلى PBKDF2.
-   - `findDoctors()`: تستعلم عن `role = 'DOCTOR' AND active = TRUE` وتحوّل النتيجة إلى `List<Doctor>` (تُستخدم في قوائم اختيار الطبيب).
-   - `insert(User)` و`update(User)`: تستخدمان **Pattern Matching (`user instanceof Doctor doc`)** لاستخراج `specialty` و`consultationFee` للطبيب فقط، وإعطاء `null` و`BigDecimal.ZERO` لبقية الأدوار.
-   - `map(ResultSet)`: تستدعي **`UserFactory.create(role)`** لإنتاج الكائن الحقيقي (`Admin` أو `Receptionist` أو `Doctor`) وتعبئة حقول `Doctor` إذا كان `user instanceof Doctor`.
-
-2. **[PatientDao.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/dao/PatientDao.java)** (`extends BaseDao<Patient>`):
-   - `findByRfid(uid)`: شرط `uid == null || uid.isBlank()` يعيد `null`، وإلا يبحث بـ `UPPER(rfid_uid) = UPPER(?)` لعدم حساسية حالة الأحرف.
-   - `search(text)`: إذا النص فارغ تستدعي `findAll()`؛ وإلا تبحث بـ `ILIKE` (غير حساس لحالة الأحرف في PostgreSQL) عبر 4 أعمدة: `full_name`, `national_id`, `phone`, `rfid_uid`.
-   - `countAll()`: لبطاقة إحصاء المرضى في Dashboard.
-   - `emptyToNull(String)`: تحول السلاسل الفارغة إلى `null` قبل الحفظ لحماية أعمدة `UNIQUE` (`national_id`, `rfid_uid`).
-
-3. **[AppointmentDao.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/dao/AppointmentDao.java)** (`extends BaseDao<Appointment>`):
-   - `BASE_SELECT`: استعلام `JOIN` مع `patients` و`users` لجلب `patient_name` و`doctor_name` مع بيانات الموعد في استعلام واحد.
-   - `QUEUE_ORDER`: يرتّب الطابور ذكياً بـ 3 مستويات: (1) المراجع الذي حالته `IN_PROGRESS` أولاً، (2) ثم حسب الأولوية `EMERGENCY (0) → URGENT (1) → NORMAL (2)`، (3) ثم حسب وقت الوصول `checked_in_at` و`id`.
-   - `findWaitingQueue()` و`findWaitingQueueByDoctor(doctorId)`: تجلبان طابور اليوم (`WAITING` و`IN_PROGRESS` بتاريخ `CURRENT_DATE`).
-   - `countWaitingToday()`, `countUrgentWaitingToday()`, `countByDate(date)`: لإحصائيات لوحة التحكم والتقارير.
-   - `findByDate(LocalDate)`: تجلب مواعيد يوم محدد مرتبة زمنياً (`GET /api/appointments?date=...`).
-   - `countByDay(days)`: تجمع عدد المواعيد لكل يوم خلال آخر `days` يوم باستخدام `Math.max(0, days - 1)` حتى يشمل `days = 7` الفترة من `CURRENT_DATE - 6` إلى `CURRENT_DATE` (7 أيام شاملة).
-   - `checkIn(appointmentId)`: تحدّث الحالة إلى `WAITING` و`checked_in_at = now()` **بشرط ثلاثي صارم**: نفس الـ `id` + حالته `SCHEDULED` + تاريخه `CURRENT_DATE`؛ إذا لم يتأثر صف واحد (`!= 1`) ترمي `SQLException`.
-   - `callNext()`: **أهم دالة تزامنية في الـ DAO**:
-     - تعطل `autoCommit` وتفتح **Transaction**.
-     - تنفذ `SELECT id ... WHERE status = 'WAITING' ... ORDER BY priority, checked_in_at, id LIMIT 1 FOR UPDATE SKIP LOCKED` — هذا القفل يمنع استدعاء نفس المريض مرتين إذا ضغط موظفان على «استدعاء التالي» بنفس اللحظة!
-     - تحدّث الحالة إلى `IN_PROGRESS` وتنفذ `commit()`، وفي حالة أي خطأ تنفذ `rollback()` وتعيد `autoCommit` لحالته السابقة في `finally`.
-   - `findByDoctor`, `findByDoctorAndDate`, `findByPatient`: لصفحة الطبيب وملف المريض.
-
-4. **[InvoiceDao.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/dao/InvoiceDao.java)** (`extends BaseDao<Invoice>`):
-   - `BASE_SELECT`: `JOIN` مع `patients` لجلب `patient_name`.
-   - `findAll()`, `findUnpaid()`, `findByPatient(patientId)`: جلب الفواتير مرتبة من الأحدث.
-   - `markPaid(invoiceId)`: تغيّر الحالة إلى `PAID` وتسجل لحظة الدفع `paid_at = now()`.
-   - **الدوال المالية التجميعية**:
-     - `sumByStatus(InvoiceStatus)`: مجموع الفواتير المدفوعة أو غير المدفوعة (`COALESCE(SUM(amount), 0)`).
-     - `sumByType(InvoiceType)`: مجموع الفواتير **المدفوعة فقط** (`status = 'PAID'`) لكل نوع (`CONSULTATION`, `TREATMENT`, `OTHER`) لمخطط الدائرة.
-     - `sumPaidToday()`: مجموع إيرادات اليوم المدفوعة (`DATE(COALESCE(paid_at, created_at)) = CURRENT_DATE`).
-     - `sumPaidByDay(days)`: خريطة `Map<LocalDate, BigDecimal>` لإيرادات كل يوم خلال آخر `days` يوم باستخدام `Math.max(0, days - 1)` (من `CURRENT_DATE - 6` إلى اليوم) لمخطط الأعمدة الأسبوعي.
-
-5. **[VitalSignDao.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/dao/VitalSignDao.java)** (`extends BaseDao<VitalSign>`):
-   - يستخدم `LEFT JOIN` (وليس `INNER JOIN`) مع `patients` و`users` لأن `patient_id` و`measured_by` قد يكونان `NULL`.
-   - `findAll()` تستدعي `findRecent(100)`، و`findByPatient(patientId)` تُستخدم في سجل المريض.
+### 4.2 الكلاسات الخمسة الوارثة من `BaseDao<T>`
+1. **[UserDao.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/dao/UserDao.java) (78 سطراً):** `findById` (L16), `findByUsername` (L20), `findAll` (L25), `findDoctors()` (L29: الأطباء الفعّالون فقط مرتبون بالاسم مع `.toList()`), `insert` (L35), `update` (L46), `delete` (L57), `map` (L62: ينشئ الكائن عبر `UserFactory.create(role)` ويملأ حقول الطبيب بـ `user instanceof Doctor doc`).
+2. **[PatientDao.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/dao/PatientDao.java) (91 سطراً):** `findById` (L13), `findByRfid` (L17: `UPPER(rfid_uid) = UPPER(?)`), `search` (L24: بحث `ILIKE` غير حساس لحالة الأحرف عبر 4 أعمدة: الاسم، الهوية، الهاتف، RFID), `findAll` (L35), `countAll` (L39), `insert` (L44), `update` (L54), `emptyToNull` (L63), `delete` (L68), `map` (L73).
+   - **ليش `emptyToNull`؟** لأن PostgreSQL يسمح بعدة قيم `NULL` في عمود `UNIQUE` (`national_id` و`rfid_uid`)، أما السلسلة الفارغة `""` فتسبب خطأ تكرار `UNIQUE` عند ثاني مريض بدون بطاقة RFID!
+3. **[AppointmentDao.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/dao/AppointmentDao.java) (207 أسطر):**
+   - `BASE_SELECT` (L19–L23): `JOIN` مع `patients` و`users` لجلب أسماء المريض والطبيب في استعلام واحد.
+   - `QUEUE_ORDER` (L25–L28): ترتيب ثلاثي: `IN_PROGRESS` أولاً ← `EMERGENCY (0)` ثم `URGENT (1)` ثم `NORMAL (2)` ← الأسبق وصولاً (`checked_in_at, a.id`).
+   - دوال اليوم والطابور: `findByDate` (L40), `findWaitingQueue` (L44), `findWaitingQueueByDoctor` (L49), `countWaitingToday` (L54), `countUrgentWaitingToday` (L59), `findByDoctorAndDate` (L149), `findByPatient` (L154), `countByDate` (L158).
+   - **دوال التقارير الشهرية (النطاق نصف المفتوح `[start, end)`):** `countByMonth` (L64), `countCompletedByMonth` (L69), `countByDayRange` (L74), و**`doctorStats(start, end)`** (L91–L115):
+     ```sql
+     SELECT u.full_name, u.specialty, u.consultation_fee,
+            COUNT(a.id) AS total_appts,
+            COUNT(a.id) FILTER (WHERE a.status = 'COMPLETED') AS completed_appts
+     FROM users u
+     LEFT JOIN appointments a ON a.doctor_id = u.id
+       AND a.appointment_time >= ? AND a.appointment_time < ?
+     WHERE u.role = 'DOCTOR'
+     GROUP BY u.id ORDER BY completed_appts DESC, u.full_name
+     ```
+     - **ليش شرط التاريخ داخل `LEFT JOIN ... ON` وليس في `WHERE`؟** لأن وضعه في `WHERE` يحوّل `LEFT JOIN` إلى `INNER JOIN` ويُخفي الأطباء الذين لم يستقبلوا مراجعين في ذلك الشهر!
+     - **ليش النطاق نصف المفتوح `>= start AND < end` بدل `BETWEEN` أو `EXTRACT(MONTH)`؟** لأن `TIMESTAMP` يحمل ميكروثانية؛ `BETWEEN '2026-12-01' AND '2026-12-31 23:59:59'` يُسقط آخر ثانية من الشهر، كما أن `EXTRACT()` يعطّل فهارس B-tree، بينما `[start, end)` دقيق 100% مع كل الأشهر (28/29/30/31 يوماً والسنوات الكبيسة) وصديق للفهارس.
+   - **`callNext()` (L117–L147):** تفتح **Transaction** (`setAutoCommit(false)`) وتنفّذ `SELECT id ... LIMIT 1 FOR UPDATE SKIP LOCKED` ثم `UPDATE ... SET status = 'IN_PROGRESS' WHERE id = ? AND status = 'WAITING'` ثم `commit()` (أو `rollback()` عند الخطأ).
+     - **ليش `FOR UPDATE SKIP LOCKED` بدل `SELECT` عادي أو `synchronized`؟** يمنع استدعاء نفس المريض مرتين لو ضغط موظفان في نفس اللحظة، وبدل تعطيل الموظف الثاني يتخطى الصف المقفول ويمنحه المريض التالي مباشرة، ويعمل حتى لو اتصلت أكثر من نسخة تطبيق بنفس القاعدة!
+4. **[InvoiceDao.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/dao/InvoiceDao.java) (133 سطراً):**
+   - `findById` (L23), `findAll` (L28), `findUnpaid` (L32), `findByPatient` (L36), `markPaid(id)` (L40: يضبط `status = 'PAID', paid_at = now()`).
+   - التجميعات المالية: `sumByStatus` (L44), `sumByStatusInRange` (L48: يستخدم `COALESCE(paid_at, created_at)` للمدفوعة و`created_at` لغير المدفوعة)، `sumPaidToday` (L54), `sumPaidByDay(days)` (L59: آخر 7 أيام للمالية)، `sumPaidByDayRange(start, end)` (L78: للتقرير الشهري).
+   - `COALESCE(SUM(amount), 0)` تضمن إرجاع `0` بدل `NULL` إذا كانت الجداول فارغة.
+5. **[VitalSignDao.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/dao/VitalSignDao.java) (64 سطراً):** `BASE_SELECT` يستخدم `LEFT JOIN` مع `patients` و`users`؛ `findAll()` تستدعي `findRecent(100)` (L23–L29)، و`findByPatient` (L31) لملف المريض.
 
 ---
 
-## 5. طبقة الخدمات والأمان والمنطق المالي والتقارير (`src/main/java/com/clinic/service/`)
+## 5. طبقة الخدمات والأمان والمنطق المالي والشهري (`src/main/java/com/clinic/service/` — ملفان، 93 سطراً)
 
-### 5.1 [PasswordUtil.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/service/PasswordUtil.java)
-- **النوع وOOP**: `public final class` (Utility Class بمُنشئ خاص) تعزل كل منطق التشفير في مكان واحد (**Single Responsibility Principle**).
-- **الثوابت**:
-  - `RANDOM (SecureRandom)`: مولّد عشوائي مشفّر (آمن أمنياً بخلاف `java.util.Random`).
-  - `ITERATIONS = 310_000`: عدد تكرارات PBKDF2 الموصى به أمنياً (OWASP) لإبطاء هجمات التخمين.
-  - `KEY_BITS = 256`: طول المفتاح المشتق (32 بايت).
-- **الدوال والشروط**:
-  1. `generateSalt()`: يولّد 16 بايت عشوائي ويحوّلها إلى Hex (32 حرفاً).
-  2. `hash(password, saltHex)`: يتحقق أن المدخلات غير `null`، يشتق المفتاح بـ `PBKDF2WithHmacSHA256`، ويعيد الصيغة `"pbkdf2$310000$<hex>"`. في كتلة `finally` يستدعي `spec.clearPassword()` لمسح كلمة المرور من الذاكرة فوراً.
-  3. `verify(password, saltHex, expectedHash)`:
-     - إذا بدأ الـ hash المخزّن بـ `"pbkdf2$"`، يقسمه إلى 3 أجزاء، يتحقق من شرط الأمان `iterations >= 100_000 && iterations <= 2_000_000` (يمنع هجوم خفض التكرارات أو إجهاد المعالج)، يعيد الاشتقاق ويقارن عبر **`MessageDigest.isEqual(...)`** (مقارنة ثابتة الزمن تمنع Timing Attacks).
-     - وإلا (توافق مع حسابات قديمة مشفرة بـ `SHA-256 + salt`)، يتحقق منها بـ `SHA-256` مع `MessageDigest.isEqual`.
-  4. `needsRehash(storedHash)`: يعيد `true` إذا لم يكن الـ hash يبدأ بـ `"pbkdf2$"`، ليقوم `ClinicApiServer.login` بترقيته تلقائياً إلى PBKDF2 بعد نجاح الدخول.
+### 5.1 [PasswordUtil.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/service/PasswordUtil.java) (57 سطراً)
+- الثوابت (L11–L13): `RANDOM = new SecureRandom()`، `ITERATIONS = 310_000`، `KEY_BITS = 256`.
+- `generateSalt()` (L17–L21): 16 بايت عشوائي (128-بت) → 32 حرفاً سداسياً عشرياً (`HexFormat`).
+- `hash(password, saltHex)` (L23–L35): اشتقاق عبر `PBKDF2WithHmacSHA256` بصيغة موصّفة ذاتياً `"pbkdf2$310000$<hex>"`، مع مسح مصفوفة الأحرف في `finally { spec.clearPassword(); }` (L33).
+- `verify(password, saltHex, expectedHash)` (L37–L56): يتحقق من البادئة `"pbkdf2$"`، ومن حدود الدورات الآمنة `100_000 <= iterations <= 2_000_000` (L45)، ثم يقارن البايتات بزمن ثابت عبر **`MessageDigest.isEqual`** (L49).
 
-### 5.2 [BillingService.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/service/BillingService.java)
-- **النوع وOOP**: كلاس خدمة يستخدم **Composition** (يمتلك `InvoiceDao` و`UserDao`) و**Polymorphism / Pattern Matching** (`u instanceof Doctor doc`).
-- **دالة `createConsultationInvoice(Appointment appt, User current)`**:
-  1. تجلب بيانات الطبيب من قاعدة البيانات عبر `userDao.findById(appt.getDoctorId())`.
-  2. تتحقق `if (u instanceof Doctor doc)` وتقرأ `doc.getConsultationFee()` (وإلا تكون الأجرة `BigDecimal.ZERO`).
-  3. تبني كائن `Invoice`: تربطه بالمريض `appt.getPatientId()`، نوعه `InvoiceType.CONSULTATION`، مرجعه `referenceId = appt.getId()`، قيمته `fee`، حالته `InvoiceStatus.UNPAID`، وصفه `"Consultation with " + appt.getDoctorName()`، ومُنشئه `current.getId()` إذا `current != null`.
-  4. تحفظه في قاعدة البيانات عبر `invoiceDao.insert(inv)` وتعيد الفاتورة.
+> [!TIP]
+> **ليش `PBKDF2WithHmacSHA256` (310,000 دورة) + `MessageDigest.isEqual` بدل `SHA-256` العادي أو `Argon2`؟**
+> - **مقابل `SHA-256` / `MD5`:** خوارزميات التجزئة السريعة تسمح بتجربة مليارات التخمينات في الثانية على بطاقات GPU؛ أما 310,000 دورة PBKDF2 فتطابق توصية **OWASP** وتبطّئ المهاجم بشكل هائل (~150ms لكل محاولة دون إزعاج المستخدم).
+> - **مقابل `Argon2` / `BCrypt`:** `PBKDF2WithHmacSHA256` مدمجة أصلاً في مكتبة Java القياسية (`javax.crypto`) بلا أي JAR خارجي إضافي، وتخزين عدد الدورات داخل الصيغة `pbkdf2$<iter>$<hex>` يسمح برفع عدد الدورات مستقبلاً دون كسر الحسابات القديمة، والحد `100k..2M` يمنع هجمات التخفيض (Downgrade) وإرهاق المعالج (DoS).
+> - **ليش `MessageDigest.isEqual` بدل `String.equals`؟** لأن `equals` تتوقف عند أول حرف مختلف مما يسرّب معلومات عبر قياس الزمن (**Timing Attack**)، بينما `isEqual` تستغرق زمناً ثابتاً دائماً.
 
-### 5.3 تعمّق شامل: المنطق المالي والتقارير (Financial & Reports Logic End-to-End)
+### 5.2 [BillingService.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/service/BillingService.java) (36 سطراً)
+- **Composition:** يحتوي `private final InvoiceDao` و`private final UserDao` (L15–L16).
+- **`createConsultationInvoice(Appointment appt, User current)` (L18–L35):** يجلب الطبيب، يقرأ `doc.getConsultationFee()` بـ `u instanceof Doctor doc` (L21)، وينسخ القيمة كـ **لقطة سعرية (Price Snapshot)** في فاتورة جديدة `UNPAID` مربوطة بـ `referenceId = appt.getId()` ووصف عربي `"استشارة — " + appt.getDoctorName()` (L29).
+- **ليش ننسخ `consultationFee` في `invoices.amount` بدل قراءتها حياً من جدول `users`؟** حتى إذا رفع الطبيب أجرته لاحقاً (مثلاً من 25,000 إلى 35,000)، لا تتغير فواتير الشهور السابقة وتبقى السجلات المالية دقيقة تاريخياً.
 
-كيف يعمل النظام المالي والتقارير بشكل مترابط من قاعدة البيانات حتى الرسوم البيانية؟
-
-1. **مصدران لإنشاء الفاتورة**:
-   - **تلقائي (من الطبيب)**: عند استدعاء `POST /api/appointments/{id}/complete`، يحفظ `ClinicApiServer` التشخيص والوصفة ويجعل الحالة `COMPLETED`، ثم يستدعي `new BillingService().createConsultationInvoice(a, user)` فتُنشأ فاتورة `CONSULTATION` بحالة `UNPAID` وبمبلغ يساوي `consultation_fee` الخاص بالطبيب.
-   - **يدوي (من الإدارة/الاستقبال)**: عبر `POST /api/invoices` (صلاحية `MANAGE_BILLING`) مع تحقق صارم: `amount.compareTo(BigDecimal.ZERO) <= 0` يُرفض بخطأ `400`، ونوع الفاتورة يكون `CONSULTATION` أو `TREATMENT` («وصفة الطبيب») أو `OTHER`، وتُحفظ دائماً بحالة `UNPAID`.
-2. **تحصيل الفاتورة (الدفع)**:
-   - عند الضغط على «تسجيل الدفع» يُرسل `POST /api/invoices/{id}/paid` (صلاحية `MANAGE_BILLING`) ← يستدعي `InvoiceDao.markPaid(id)` ← يحدّث `status = 'PAID'` و`paid_at = now()`.
-   - **ملاحظة مالية دقيقة**: يُسجَّل الإيراد بتاريخ الدفع الفعلي `COALESCE(paid_at, created_at)`؛ بمعنى أن فاتورة أُنشئت أمس ودُفعت اليوم تُحتسب ضمن **إيرادات اليوم** (`sumPaidToday`).
-3. **حساب ملخص التقارير والمالية (`GET /api/reports/summary` في `ClinicApiServer.reportsSummary`)**:
-   - **الصلاحية**: `requireAny(user, Permission.MANAGE_BILLING, Permission.VIEW_REPORTS)` (متاح للمدير والاستقبال، وممنوع للطبيب → `403`).
-   - **المؤشرات الثلاثة الكبرى**:
-     - `revenueToday` ← `INVOICES.sumPaidToday()` (مجموع المدفوع اليوم).
-     - `paidInvoices` ← `INVOICES.sumByStatus(InvoiceStatus.PAID)` (إجمالي المدفوع تاريخياً).
-     - `unpaidInvoices` ← `INVOICES.sumByStatus(InvoiceStatus.UNPAID)` (الذمم غير المدفوعة).
-   - **توزيع المدفوعات حسب النوع (`byType`) لمخطط الدائرة (Pie Chart)**:
-     - يستدعي `INVOICES.sumByType(...)` للأنواع الثلاثة `CONSULTATION`، `TREATMENT`، `OTHER` (**للـ `PAID` فقط** حتى يعكس الإيراد الحقيقي المحصّل).
-     - في `app.js` تحسب دالة `renderFinancePie` المجموع `total = c + p + o`؛ إذا `total <= 0` تعرض دائرة رمادية و0%، وإلا تحسب النسب المئوية `pC`, `pP`, `pO = Math.max(0, 100 - pC - pP)` (تضمن أن المجموع يساوي 100% دائماً) وترسم الدائرة بـ CSS `conic-gradient`.
-   - **السلاسل الزمنية لآخر 7 أيام (`weeklyRevenue` و`weeklyAppointments`)**:
-     - الاستعلام في SQL (`sumPaidByDay(7)` و`countByDay(7)`) يُرجع الأيام التي فيها بيانات فقط (`GROUP BY d`).
-     - في `ClinicApiServer.reportsSummary` يوجد حلقة `for (int i = 6; i >= 0; i--)` تمر على آخر 7 أيام بالترتيب الزمني وتستخدم `getOrDefault(d, BigDecimal.ZERO)` و`getOrDefault(d, 0)` **لملء الأيام الفارغة بصفر**، حتى يظهر مخطط الأعمدة في الواجهة دائماً بـ 7 أعمدة منتظمة متتالية!
-4. **لماذا `BigDecimal` في Java و`NUMERIC(10, 2)` في PostgreSQL؟**
-   - لأن `double` و`float` يسببان أخطاء تقريب ثنائية في المبالغ المالية، بينما `BigDecimal` يحافظ على الدقة العشرية التامة.
+### 5.3 المنطق المالي (يومي/أسبوعي) مقابل التقارير (شهرية)
+- **صفحة «المالية» (`#finance` — للمدير والاستقبال):** تركّز على التدفق النقدي اليومي/الأسبوعي: `revenueToday`، إجمالي `paidInvoices` مقابل `unpaidInvoices` (مخطط الدائرة الحلقية)، `weeklyRevenue` (آخر 7 أيام مع ملء الأيام الفارغة بصفر في `ClinicApiServer.java` L333–L337)، وإجراءات إنشاء فاتورة وتسجيل الدفع.
+- **صفحة «التقارير» (`#reports` — للمدير فقط):** تركّز على التقييم الإداري الشهري لأي شهر `YYYY-MM` (`YearMonth`): `monthlyAppointments`, `monthlyCompleted`, `monthlyPaid`, `monthlyUnpaid`, تقسيم أيام الشهر إلى **4–5 أسابيع تقويمية** (`1-7`, `8-14`, `15-21`, `22-28`, `29-آخر الشهر` في L341–L353)، وجدول أداء الأطباء لنفس الشهر، مع **الطباعة الرسمية A4** و**تصدير Excel (CSV)**.
+- **ليش فصلناهما بهذه الطريقة؟** لأن موظف الاستقبال يحتاج شاشة تحصيل فورية لليوم والأسبوع، بينما المدير يحتاج تقريراً شهرياً مغلقاً لمراجعة إنتاجية كل طبيب وإيرادات الشهر وطباعته أو أرشفته دون أي تكرار بين الصفحتين.
 
 ---
 
-## 6. طبقة الهاردوير (`src/main/java/com/clinic/hardware/`)
+## 6. طبقة الهاردوير (`src/main/java/com/clinic/hardware/` — ملفان، 262 سطراً)
 
-### 6.1 [DeviceListener.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/hardware/DeviceListener.java)
-- **مبدأ OOP / Pattern**: **Observer Pattern (Interface)** + **Default Methods** (من Java 8+).
-- **الدوال**: `default void onCardScanned(String uid)`، `default void onHeartRate(int bpm)`، `default void onStatus(String status)`.
-- **لماذا `default`؟** حتى لا يُجبر المستمع على تنفيذ دوال لا يحتاجها، ويبقى الكود مستقلاً عن نوع الواجهة (Decoupling).
+### 6.1 [DeviceListener.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/hardware/DeviceListener.java) (15 سطراً)
+- واجهة **Observer** تحوي 3 دوال `default` فارغة: `onCardScanned(String uid)` (L7)، `onHeartRate(int bpm)` (L10)، `onStatus(String status)` (L13). استخدام `default` يسمح لأي مستمع بتجاوز الأحداث التي تهمه فقط.
 
-### 6.2 [Esp32SerialManager.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/hardware/Esp32SerialManager.java)
-- **مبدأ OOP / Pattern**: **Eager Singleton** (`INSTANCE`) + **Observer Subject** (`listeners` من نوع `CopyOnWriteArrayList<DeviceListener>` الآمنة للتعدد الخيطي) + **Functional Interface** (`Consumer<DeviceListener>`).
-- **المتغيرات**:
-  - `INSTANCE`, `nativeLibraryPrepared (volatile boolean)`.
-  - `listeners (CopyOnWriteArrayList<DeviceListener>)`.
-  - `activePort (volatile SerialPort)`, `readerThread (Thread)`, `running (volatile boolean)`.
-- **الدوال والشروط التفصيلية**:
-  1. `ensureNativeLibraryPrepared()` (`synchronized`):
-     - تحل مشكلة `jSerialComm 2.11.0` على Windows مع JDK الحديث: تتوقف فوراً إذا كانت خاصية `jSerialComm.library.path` مضبوطة مسبقاً أو النظام غير Windows أو المعمارية غير معروفة؛ وإلا تفحص `os.arch` (`x86_64`/`aarch64`/`x86`) وتستخرج `/Windows/<arch>/jSerialComm.dll` من الـ JAR إلى `%TEMP%\clinic-jserialcomm-2.11.0-<arch>\...` فقط عند غيابه أو اختلاف حجمه (مع `setWritable(true)` وكتابة ذرية عبر `.tmp`) ثم تضبط `jSerialComm.library.path`.
-  2. `listPorts()`: تستدعي `SerialPort.getCommPorts()` وتعيد قائمة أسماء المنافذ (مثل `COM7`, `COM8`) مع `catch (Throwable)` حتى لا يتعطل البرنامج لو لم تتوفر المكتبة.
-  3. `connect(portName, baudRate)` (`synchronized`):
-     - تقطع أي اتصال سابق (`disconnect()`).
-     - تضبط إعدادات المنفذ (`8N1`: 8 بت بيانات، 1 بت توقف، بدون Parity، مهلة قراءة شبه حاصرة `1000ms`).
-     - إذا فشل `port.openPort()` ترمي `IOException`.
-     - تشغّل خيط قراءة خلفي `Daemon Thread` باسم `"esp32-serial-reader"` ينفذ `readLoop(port)` وتبث `"STATUS:CONNECTED:" + portName`.
-  4. `disconnect()` (`synchronized`): توقف `running = false`، تغلق المنفذ وتصفّره، تبث `"STATUS:DISCONNECTED"`، وتقاطع `readerThread`.
-  5. `isConnected()` (`synchronized`): يعيد `activePort != null && activePort.isOpen() && running`.
-  6. `addListener` / `removeListener`: إضافة (بدون تكرار عبر `addIfAbsent`) وإزالة المستمعين.
-  7. `readLoop(port)` + `handleUnexpectedDisconnect(port)`: تقرأ سطراً بسطر بترميز UTF-8 وتمرر كل سطر إلى `dispatchLine`؛ عند حدوث `IOException` مع انغلاق المنفذ تبث `STATUS:READ_ERROR:<msg>`، وعند انقطاع التدفق الخارجي تبث `STATUS:STREAM_CLOSED:<msg>`، وفي `finally` تنظف المنفذ إذا فُصل كابل USB فجأة وتبث `"STATUS:DISCONNECTED"`.
-  8. `dispatchLine(rawLine)` (`public`): تتجاهل `null` والأسطر الفارغة، وتطبّق بروتوكولاً نصياً واضحاً:
-     - يبدأ بـ `RFID:` ← ينظّف الـ UID بـ `trim().toUpperCase()` ويتجاهله إذا كان فارغاً (`!uid.isEmpty()`), وإلا ينادي `onCardScanned(uid)`.
-     - يبدأ بـ `HR:` ← يحوّله لـ `int` وينادي `onHeartRate(bpm)` (يتجاهل القيم غير الرقمية).
-     - يبدأ بـ `STATUS:` ← يقتطع النص بعد `STATUS:` وينادي `onStatus(status)`.
-     - أي سطر آخر ← يمرره كـ `onStatus(line)`.
-  9. `notifyListeners(Consumer<DeviceListener>)`: يمر على كل المستمعين ويعزل أخطاء كل مستمع بـ `try/catch (RuntimeException)` حتى لا يوقف مستمع واحد بقية المستمعين.
+### 6.2 [Esp32SerialManager.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/hardware/Esp32SerialManager.java) (247 سطراً)
+- **الأنماط والتزامن:** **Eager Singleton** (`INSTANCE`, L24) + **Observer Subject** (`CopyOnWriteArrayList<DeviceListener>`, L27) + `volatile` لـ `activePort`/`running`/`nativeLibraryPrepared` + `synchronized` على عمليات فتح/إغلاق/كتابة المنفذ + خيط قراءة خلفي `Daemon Thread` باسم `"esp32-serial-reader"` (L121–L123).
+- **الدوال الرئيسية:**
+  1. `ensureNativeLibraryPrepared()` (L39–L82): تستخرج `/Windows/<arch>/jSerialComm.dll` إلى `%TEMP%\clinic-jserialcomm-2.11.0-<arch>\...` عبر ملف مؤقت ونقل ذري (`REPLACE_EXISTING`) وتضبط `jSerialComm.library.path`.
+     - **ليش؟** لأن مسارات OneDrive أو المسارات التي تحتوي مسافات/حروفاً عربية أو ملفات مؤقتة مقفلة على Windows غالباً تفشل مع الاستخراج الافتراضي لـ `jSerialComm`.
+  2. `listPorts()` (L84–L96)، `connect(portName, baudRate)` (L98–L125: `8N1` مع `TIMEOUT_READ_SEMI_BLOCKING` بمهلة `1000ms`)، `disconnect()` (L127–L141)، `isConnected()` (L143–L145).
+     - **ليش `TIMEOUT_READ_SEMI_BLOCKING` (ثانية واحدة)؟** لتفادي استهلاك 100% من المعالج (بخلاف non-blocking) وفي الوقت نفسه عدم تعليق `disconnect()` للأبد داخل استدعاء `ReadFile` الأصلي (بخلاف الحجب الكامل).
+  3. `sendLine(String line)` (L147–L158): ترسل أمراً نصياً بـ UTF-8 منتهياً بـ `\n` إلى الـ ESP32 (تُستخدم لإرسال `CARD:OK` و`CARD:DENY`).
+  4. `readLoop(port)` (L170–L194) و`handleUnexpectedDisconnect(port)` (L196–L207): تقرأ الأسطر المتتالية وتتعافى فوراً عند فصل كابل USB فجأة.
+  5. `dispatchLine(rawLine)` (L209–L236) و`notifyListeners(Consumer<DeviceListener>)` (L238–L246): بروتوكول نصي بسيط وسهل الفحص في Arduino Serial Monitor:
+     - `RFID:<uid>` ← ينظّف ويحوّل لأحرف كبيرة ← `onCardScanned(uid)`.
+     - `HR:<bpm>` ← يحوّل لـ `int` ← `onHeartRate(bpm)`.
+     - `STATUS:<msg>` (أو أي سطر آخر) ← `onStatus(...)`.
+     - يعزل أخطاء كل مستمع بـ `try/catch (RuntimeException)` حتى لا يوقف مستمع واحد بقية المستمعين.
+- **ليش `CopyOnWriteArrayList`؟** لأن القراءة (بث أحداث النبض والبطاقة) متكررة جداً بينما الإضافة/الحذف نادرة (عند التشغيل والإيقاف فقط)، فتمنحنا قراءة خالية من الأقفال وآمنة ضد `ConcurrentModificationException`.
 
 ---
 
 ## 7. طبقة الـ API والخادم ونقطة التشغيل (`com.clinic.api` و`Main.java`)
 
-### 7.1 [Json.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/api/Json.java)
-- **لماذا كُتب هذا الكلاس؟** لتجنب إضافة مكتبات خارجية ضخمة مثل Jackson/Gson وإبقاء المشروع خفيفاً بـ Java القياسية فقط (`package-private final class`).
-- **الوظائف**:
-  - `parse(String)` و`object(String)`: تحلّلان نص JSON إلى `Map<String, Object>` و`List<Object>` و`String` و`Long`/`Double` و`Boolean` و`null` باستخدام الكلاس الساكن الداخلي **`private static final class Parser`** (Recursive Descent Parser) بدواله العشر: `end`, `space`, `value`, `literal`, `objectValue`, `arrayValue`, `stringValue`, `numberValue`, `take`, `require`. يدعم التهريب (`\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, `\uXXXX`) والأرقام السالبة والعشرية والعلمية (`e`/`E`) ويرفض أي نص غير صالح بـ `IllegalArgumentException`.
-  - `stringify(Object)` + `write(...)` + `quote(...)`: تحوّل أي كائن إلى JSON صالح — الأرقام (بما فيها `BigDecimal` لأنها `instanceof Number`) تُكتب كأرقام JSON بدون اقتباس، و`Boolean`/`null` كقيم أولية، و`Map`/`Iterable`/المصفوفات ككائنات ومصفوفات JSON، بينما `LocalDate`/`LocalDateTime` وغيرها تُحوَّل لنص مقتبس مع تهريب المحارف الخاصة ومحارف التحكم `< 0x20` بصيغة `\u%04x`.
+### 7.1 [ClinicApiServer.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/api/ClinicApiServer.java) (605 أسطر)
+- **إعداد Gson 2.11.0 (L56–L62):**
+  ```java
+  private static final Gson GSON = new GsonBuilder()
+          .serializeNulls()
+          .setObjectToNumberStrategy(ToNumberPolicy.LONG_OR_DOUBLE)
+          .registerTypeAdapter(LocalDate.class, (JsonSerializer<LocalDate>) (src, t, c) -> new JsonPrimitive(src.toString()))
+          .registerTypeAdapter(LocalDateTime.class, (JsonSerializer<LocalDateTime>) (src, t, c) -> new JsonPrimitive(src.toString()))
+          .create();
+  ```
+  - **ليش Gson بهذا الإعداد المخصص وليس `new Gson()` الافتراضي ولا محلل JSON يدوي؟**
+    1. **بدل محلل يدوي:** Gson مكتبة ناضجة وخفيفة (~298 KB) تعالج كل حواف UTF-8 والأرقام والتهريب بأمان وموثوقية عالية.
+    2. **ليش محوّلات `LocalDate`/`LocalDateTime`؟** في Java 17+ يفشل `new Gson()` بـ `InaccessibleObjectException` عند محاولة الوصول لحقول `java.time` الخاصة بالانعكاس (Reflection)؛ المحولات تحوّلها مباشرة لصيغة ISO-8601.
+    3. **ليش `ToNumberPolicy.LONG_OR_DOUBLE`؟** لأن Gson الافتراضي يحوّل كل رقم داخل `Map<String, Object>` إلى `Double` (فيصبح `patientId: 5` هو `5.0`)؛ هذه السياسة تحفظ الأعداد الصحيحة كـ `Long`.
+    4. **ليش `serializeNulls()`؟** لتوحيد شكل كائنات JSON في الواجهة فتبقى المفاتيح الفارغة واضحة (`null`) بدلاً من اختفائها.
+- **الجلسات والهاردوير والتشغيل (L63–L135):**
+  - `SESSIONS` (`ConcurrentHashMap<String, User>`, L63): توكنات عشوائية 64 حرفاً (UUID×2) قابلة للإلغاء الفوري عند `/api/logout` أو إيقاف الخادم (بعكس JWT عديم الحالة الذي يبقى صالحاً حتى انتهاء مدته).
+  - `DEVICE_SEQ` (`AtomicLong`, L69) + متغيرات `volatile` (L70–L75) + `DEVICE_LISTENER` (L76–L104): عند مسح بطاقة يتحقق السيرفر فوراً من `PATIENTS.findByRfid(uid)` ويرد على ESP32 بـ `CARD:OK` أو `CARD:DENY` (استجابة فورية للـ LED/Buzzer بأقل من 50ms حتى لو المتصفح مغلق!).
+  - `start()` (L109–L127): يربط `HttpServer` على **`127.0.0.1` فقط** (Loopback — حماية من التنصت على الشبكة المحلية لأن HTTP بدون TLS) مع `FixedThreadPool(8)` بخيوط Daemon.
+- **الملفات الثابتة (`handleStatic`, L137–L173):** قائمة بيضاء صارمة (Allowlist) لـ 4 مسارات `GET` فقط (`/`, `/index.html`, `/app.css`, `/app.js`) مع `Cache-Control: no-store` — مما يجعل ثغرة `Path Traversal (../)` مستحيلة بنيوياً.
+- **معالجة الأخطاء المركزية (`handle`, L175–L197):** تترجم `ApiError` → حالته المحددة، `IllegalArgumentException` → `400`، `IllegalStateException`/`SQLException` → `409`، و`Exception` → `500` دون تسريب تفاصيل حساسة.
 
-### 7.2 [ClinicApiServer.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/api/ClinicApiServer.java)
-هذا هو **المنسّق المركزي (Controller + Embedded Web Server)** الذي يربط الواجهة بجميع طبقات Java.
+#### جدول جميع مسارات الـ REST API الفعلية (30 مساراً بالضبط)
 
-#### المتغيرات والحالة الداخلية
-- `SESSIONS (ConcurrentHashMap<String, User>)`: مخزن الجلسات النشطة بالذاكرة؛ المفتاح هو `Bearer Token` (64 محرفاً عشوائياً من دمج UUIDين)، والقيمة هي كائن `User` (Polymorphic: `Admin` أو `Doctor` أو `Receptionist`).
-- نسخ الـ DAOs الثابتة: `USERS`, `PATIENTS`, `APPOINTMENTS`, `INVOICES`, `VITALS`.
-- حالة الهاردوير المتزامنة: `DEVICE_SEQ (AtomicLong)` لترقيم كل حدث جديد من الـ ESP32 (حتى يعرف `app.js` أن البطاقة أو النبض جديد ولم يُعالج سابقاً)، و`lastRfidUid`, `lastRfidSeq`, `lastHeartRate`, `lastHeartRateSeq`, `lastDeviceStatus`, `connectedPort` (كلها `volatile` لضمان الرؤية الفورية بين خيط القارئ وخيوط HTTP).
-- `DEVICE_LISTENER`: كائن **Anonymous Inner Class** يطبق `DeviceListener` ليحدّث هذه المتغيرات تلقائياً فور وصول إشارة من `Esp32SerialManager` (وفي `onStatus`: إذا بدأ النص بـ `CONNECTED:` يستخرج اسم المنفذ عبر `substring(10)` ويخزّنه في `connectedPort`، وإذا كان `DISCONNECTED` يصفره إلى `null`).
-- `server (HttpServer)`: خادم HTTP المدمج في JDK (`com.sun.net.httpserver.HttpServer`).
+| # | الطريقة والمسار | الصلاحية / الدور | الوظيفة والشروط | الأسطر |
+| --- | --- | --- | --- | --- |
+| 1 | `POST /api/login` | عام (بدون توكن) | يتحقق من المستخدم + `active` + `PasswordUtil.verify` ويصدر `access_token` + `userDto`. | L199–L209 |
+| 2 | `POST /api/logout` | مسجّل دخول | يحذف التوكن من `SESSIONS` فوراً. | L211–L215 |
+| 3 | `GET /api/dashboard` | مسجّل دخول | إحصائيات اليوم؛ ويضيف الأرقام المالية **فقط** لمن يملك `MANAGE_BILLING` أو `VIEW_REPORTS`. | L308–L322 |
+| 4 | `GET /api/reports/summary?month=` | `MANAGE_BILLING` أو `VIEW_REPORTS` | يعيد إيرادات 7 أيام للمالية + إحصائيات الشهر المختار (`YYYY-MM`) وأسابيعه وأداء الأطباء للتقارير. | L324–L369 |
+| 5 | `GET /api/users` | `MANAGE_USERS` | قائمة جميع المستخدمين (بدون `passwordHash` أو `salt`). | L474–L476 |
+| 6 | `POST /api/users` | `MANAGE_USERS` | إنشاء مستخدم عبر `UserFactory.create(role)` + `applyPassword` + `applyDoctorFields` (يرفض أجرة سالبة). | L477–L484 |
+| 7 | `PUT /api/users/{id}` | `MANAGE_USERS` | تعديل بيانات مستخدم وتحديث كلمة المرور اختيارياً وحقول الطبيب. | L496–L505 |
+| 8 | `POST /api/users/{id}/toggle-active` | `MANAGE_USERS` | تفعيل/إيقاف حساب (يرفض إيقاف المدير لحسابه الحالي بـ `409`). | L492–L495 |
+| 9 | `GET /api/patients?q=` | `MANAGE_PATIENTS` | البحث عن المرضى أو جلب الكل. | L371–L376 |
+| 10 | `POST /api/patients` | `MANAGE_PATIENTS` | تسجيل مريض جديد (`fullName` مطلوب). | L377–L380 |
+| 11 | `GET /api/patients/{id}` | `MANAGE_PATIENTS` أو `VIEW_OWN_APPOINTMENTS` أو `RFID_LOOKUP` | عرض بطاقة مريض واحد. | L388–L391 |
+| 12 | `GET /api/patients/{id}/history` | نفس صلاحيات عرض المريض | يعيد المريض + مواعيده + قياسات نبضه، ويضيف الفواتير فقط لذوي صلاحية المالية/التقارير. | L392–L403 |
+| 13 | `PUT /api/patients/{id}` | `MANAGE_PATIENTS` | تعديل ملف مريض (ويُستخدم أيضاً لربط بطاقة RFID بمريض حالي). | L405–L408 |
+| 14 | `DELETE /api/patients/{id}` | `MANAGE_PATIENTS` | حذف ملف مريض (ومعه مواعيده وفواتيره وقياسات نبضه عبر `CASCADE`). | L409–L410 |
+| 15 | `GET /api/appointments?date=` | `DOCTOR` (مواعيده فقط) أو `MANAGE_APPOINTMENTS` | مواعيد اليوم (`today` افتراضياً) أو تاريخ محدد (`LocalDate.parse`). | L413–L423 |
+| 16 | `POST /api/appointments` | `MANAGE_APPOINTMENTS` | تسجيل وصول مباشر في الطابور (`WAITING`, `checkedInAt=now`, أولوية `NORMAL/URGENT/EMERGENCY`). | L424–L444 |
+| 17 | `POST /api/appointments/{id}/cancel` | `MANAGE_APPOINTMENTS` | إلغاء موعد بشرط أن حالته `SCHEDULED` أو `WAITING` (وإلا `409`). | L451–L455 |
+| 18 | `POST /api/appointments/{id}/complete` | `DOCTOR` (لموعده فقط) أو `ADMIN` | يتطلب `diagnosis` غير فارغ، يمنع إعادة إكمال `COMPLETED`/`CANCELLED` (`409`)، ويستدعي `BillingService`. | L456–L472 |
+| 19 | `GET /api/queue/today` | `MANAGE_APPOINTMENTS` (الكل) أو `VIEW_OWN_APPOINTMENTS` (طابور الطبيب) | قائمة انتظار اليوم المرتبة حسب `IN_PROGRESS` والأولوية والأسبقية. | L234–L244 |
+| 20 | `POST /api/queue/next` | `MANAGE_APPOINTMENTS` | يستدعي `APPOINTMENTS.callNext()` لتحويل الأعلى أولوية إلى `IN_PROGRESS`. | L245–L248 |
+| 21 | `GET /api/doctors` | مسجّل دخول | قائمة الأطباء الفعّالين (`id, name, specialty, consultationFee`). | L249–L254 |
+| 22 | `GET /api/invoices?status=` | `MANAGE_BILLING` | كل الفواتير أو `status=unpaid` فقط. | L507–L513 |
+| 23 | `POST /api/invoices` | `MANAGE_BILLING` | إنشاء فاتورة يدوية بمبلغ `BigDecimal > 0` (`400` إن كان `<= 0`). | L514–L521 |
+| 24 | `POST /api/invoices/{id}/paid` | `MANAGE_BILLING` | تسجيل دفع الفاتورة (`PAID` + `paid_at=now()`). | L256–L260 |
+| 25 | `GET /api/rfid/{uid}` | `RFID_LOOKUP` | البحث عن المريض برمز بطاقته (`404` إن لم توجد). | L261–L265 |
+| 26 | `GET /api/device/ports` | `RFID_LOOKUP` | قائمة منافذ COM المتاحة وحالة الاتصال الحالية. | L266–L274 |
+| 27 | `POST /api/device/connect` | `RFID_LOOKUP` | فتح الاتصال بالمنفذ المحدد أو الافتراضي من `AppConfig` (`409` عند الفشل). | L275–L289 |
+| 28 | `POST /api/device/disconnect` | `RFID_LOOKUP` | قطع الاتصال التسلسلي مع ESP32. | L290–L295 |
+| 29 | `GET /api/device/state` | `RFID_LOOKUP` | حالة الجهاز + `lastRfid`/`rfidSeq` + `lastHeartRate`/`heartRateSeq`. | L296–L303 |
+| 30 | `POST /api/vitals` | `MEASURE_HEART_RATE` | حفظ قراءة نبض قلب مع تحقق نطاق منطقي `20 <= hr <= 250` (`400` خارجه). | L525–L537 |
 
-#### تشغيل وإيقاف الخادم (`start` و`stop`)
-- `start()`: يربط الخادم على `127.0.0.1` فقط (Loopback للأمان، المنفذ الافتراضي `8765` أو خاصية النظام `clinic.api.port`)، ينشئ سياقين `/api/` و`/`، يضبط `FixedThreadPool(8)` بخيوط Daemon، يسجل `DEVICE_LISTENER` في `Esp32SerialManager`، ويحاول الاتصال التلقائي بالمنفذ الموجود في `config.properties` إن كان متصلاً فعلاً.
-- `stop()`: يزيل المستمع، يقطع الـ ESP32، يوقف `HttpServer`، ويمسح `SESSIONS`.
+- **الدوال المساعدة (L539–L604):** محوّلات DTO الآمنة (`userDto`, `patientDto`, `appointmentDto`, `invoiceDto`, `vitalDto` — تمنع بنيوياً تسريب `passwordHash` أو `salt`)، وأدوات التحقق (`patientFrom`, `validatePatient`, `str`, `nonBlank`, `optionalStr`, `integer`, `intPart`, `applyPassword`, `applyDoctorFields`), وقراءة الطلب (`body`, `optionalBody`, `parseJsonObject`, `query`, `dateQuery`), وأدوات الصلاحية والإرسال (`require`, `requireAny`, `send`, `sendText`, `map`, `ApiError`).
 
-#### استضافة الواجهة الثابتة (`handleStatic`)
-- يسمح فقط بـ `GET` (وإلا `405 Method Not Allowed`).
-- **قائمة بيضاء صارمة (Allowlist)**: يخدم فقط `/` و`/index.html` و`/app.css` و`/app.js` من `/web/...` (يمنع Path Traversal وأي مسار آخر يعيد `404 Not Found`)، مع ترويسة `Cache-Control: no-store`.
-
-#### معالجة الطلبات والأخطاء المركزية (`handle`)
-- يمرّر `/api/health` و`/api/login` بدون مصادقة.
-- يتحقق من الجلسة في `authenticated(x)` لكل طلب آخر (`Authorization: Bearer <token>`؛ إن لم يوجد أو انتهى ← `401`).
-- **ترجمة الاستثناءات إلى رموز HTTP قياسية**:
-  - `ApiError` ← رمز الحالة المحدد (`401`, `403`, `404`, `405`, `409`).
-  - `IllegalArgumentException` ← `400 Bad Request` (مدخلات ناقصة أو غير صالحة).
-  - `IllegalStateException` ← `409 Conflict` (تعارض حالة).
-  - `SQLException` ← `409 Conflict` (مثل تكرار اسم مستخدم أو رقم هوية أو RFID).
-  - `Exception` ← `500 Internal Server Error` مع طباعة الـ stack trace في السجل فقط (دون تسريب تفاصيل حساسة للمستخدم).
-
-#### جدول كامل بجميع نقاط النهاية (All 34 API Endpoints)
-
-| الطريقة والمسار | الصلاحية / الدور | الوظيفة والشروط |
-| --- | --- | --- |
-| `GET /api/health` | عام | فحص جاهزية الخادم (`{"status":"ok"}`). |
-| `POST /api/login` | عام | يتحقق من وجود المستخدم + `isActive()` + `PasswordUtil.verify`؛ يرقّي كلمة المرور إن كان `needsRehash`؛ ينشئ Token ويحفظه في `SESSIONS`. |
-| `POST /api/logout` | مسجّل دخول | يحذف الـ Token من `SESSIONS`. |
-| `GET /api/me` | مسجّل دخول | يعيد بيانات المستخدم الحالي وصلاحياته (`userDto`). |
-| `GET /api/dashboard` | مسجّل دخول | يعيد أعداد المرضى، مواعيد اليوم، المنتظرين، حالات الأولوية، والأطباء؛ ويضيف الأرقام المالية **فقط** لمن يملك `MANAGE_BILLING` أو `VIEW_REPORTS`. |
-| `GET /api/reports/summary` | `MANAGE_BILLING` أو `VIEW_REPORTS` | يعيد ملخص الإيرادات اليومية والإجمالية، توزيع `byType`، وسلسلتي آخر 7 أيام (`weeklyRevenue`, `weeklyAppointments`). |
-| `GET /api/users` | `MANAGE_USERS` | قائمة جميع المستخدمين. |
-| `POST /api/users` | `MANAGE_USERS` | ينشئ مستخدماً عبر `UserFactory.create(role)` + `applyPassword` + `applyDoctorFields` (يرفض أجرة سالبة). |
-| `PUT /api/users/{id}` | `MANAGE_USERS` | تعديل بيانات مستخدم (`username`, `fullName`, `active`) دون تغيير `role`، مع تحديث كلمة المرور اختيارياً وحقول الطبيب. |
-| `POST /api/users/{id}/toggle-active` | `MANAGE_USERS` | تفعيل/إيقاف حساب، **مع شرط حماية `409`**: لا يمكن للمدير إيقاف حسابه الحالي! |
-| `GET /api/doctors` | مسجّل دخول | قائمة الأطباء الفعّالين (id، الاسم، التخصص، الأجرة). |
-| `GET /api/patients?q=...` | `MANAGE_PATIENTS` | بحث في المرضى أو جلب الكل. |
-| `POST /api/patients` | `MANAGE_PATIENTS` | تسجيل مريض جديد مع التحقق من وجود `fullName`. |
-| `GET /api/patients/{id}` | `MANAGE_PATIENTS` أو `VIEW_OWN_APPOINTMENTS` أو `RFID_LOOKUP` | عرض بطاقة مريض واحد. |
-| `GET /api/patients/{id}/history` | نفس صلاحيات عرض المريض | يعيد ملف المريض + مواعيده + قياسات نبضه، ويضيف فواتيره **فقط** لمن يملك `MANAGE_BILLING` أو `VIEW_REPORTS`. |
-| `PUT /api/patients/{id}` | `MANAGE_PATIENTS` | تحديث بيانات مريض. |
-| `DELETE /api/patients/{id}` | `MANAGE_PATIENTS` | حذف مريض (ومعه سجلاته عبر `ON DELETE CASCADE`). |
-| `GET /api/appointments?date=...` | `DOCTOR` (مواعيده فقط) أو `MANAGE_APPOINTMENTS` | يدعم `date=today`، تاريخ محدد، أو `date=all`. |
-| `POST /api/appointments` | `MANAGE_APPOINTMENTS` | إنشاء موعد مجدول (`SCHEDULED` — وهنا `appointmentTime` إجباري) أو تسجيل وصول مباشر للطابور (`checkIn=true` → `WAITING` + `checkedInAt=now` ويكون `appointmentTime` اختيارياً افتراضياً `now()`) مع التحقق من `priority` (`NORMAL`/`URGENT`/`EMERGENCY`). |
-| `POST /api/appointments/{id}/check-in` | `MANAGE_APPOINTMENTS` | تحويل موعد اليوم المجدول إلى `WAITING`. |
-| `POST /api/appointments/{id}/cancel` | `MANAGE_APPOINTMENTS` | إلغاء موعد بشرط أن حالته `SCHEDULED` أو `WAITING` (وإلا `409`). |
-| `POST /api/appointments/{id}/complete` | `DOCTOR` (لموعده فقط) أو `ADMIN` | يعيد `404` إذا حاول طبيب إكمال موعد يخص طبيباً آخر (`a.getDoctorId() != user.getId()`)، يمنع إكمال موعد `COMPLETED`/`CANCELLED` (`409`)، يتطلب `diagnosis` غير فارغ، يحفظ التشخيص و`treatmentNotes`، ويشغّل `BillingService.createConsultationInvoice`. |
-| `GET /api/queue/today` | `MANAGE_APPOINTMENTS` (الكل) أو `VIEW_OWN_APPOINTMENTS` (طابور الطبيب) | قائمة الانتظار المرتبة بالأولوية. |
-| `POST /api/queue/next` | `MANAGE_APPOINTMENTS` | يستدعي `APPOINTMENTS.callNext()` لتحويل التالي إلى `IN_PROGRESS`. |
-| `GET /api/invoices?status=...` | `MANAGE_BILLING` | جلب كل الفواتير أو `status=unpaid` فقط. |
-| `POST /api/invoices` | `MANAGE_BILLING` | إنشاء فاتورة يدوية بمبلغ `> 0` (`400` إن كان `<= 0`). |
-| `POST /api/invoices/{id}/paid` | `MANAGE_BILLING` | تسجيل دفع الفاتورة (`PAID` + `paid_at`). |
-| `GET /api/rfid/{uid}` | `RFID_LOOKUP` | بحث عن المريض برمز بطاقته (`404` إن لم توجد). |
-| `GET /api/device/ports` | `RFID_LOOKUP` | قائمة منافذ COM وحالة الاتصال الحالية. |
-| `POST /api/device/connect` | `RFID_LOOKUP` | يقرأ الجسم اختيارياً (`optionalBody`) ويرجع لقيم `AppConfig` الافتراضية (`port`, `baud`) إن لم تُرسل، ثم يفتح الاتصال التسلسلي (`409` عند الفشل). |
-| `POST /api/device/disconnect` | `RFID_LOOKUP` | قطع الاتصال مع الـ ESP32. |
-| `GET /api/device/state` | `RFID_LOOKUP` | قراءة حالة الجهاز وآخر `lastRfid` / `rfidSeq` و`lastHeartRate` / `heartRateSeq`. |
-| `GET /api/vitals?patientId=...` | `RFID_LOOKUP` أو `MEASURE_HEART_RATE` | جلب قياسات نبض مريض أو آخر 20 قياساً. |
-| `POST /api/vitals` | `MEASURE_HEART_RATE` | حفظ قياس نبض قلب مع شرط نطاق منطقي `20 <= hr <= 250` (`400` خارجه). |
-
-#### الدوال المساعدة الداخلية في `ClinicApiServer`
-- **التحويل لـ DTOs**: `userDto`, `patientDto`, `appointmentDto`, `invoiceDto`, `vitalDto` — تحوّل كائنات Java إلى خرائط JSON آمنة (**لا تسرّب أبداً `passwordHash` أو `salt`**!).
-- **التحقق والاستخراج**: `patientFrom`, `validatePatient`, `dateQuery`, `parseDateTime` (يدعم `LocalDateTime` و`OffsetDateTime`), `query`, `body`, `optionalBody`, `str`, `nonBlank`, `optionalStr`, `integer`, `intPart`.
-- **مساعدات DRY**: `applyPassword`, `applyDoctorFields`, `require`, `requireAny`, `sendText`, `map`, `send`، والكلاس الساكن الداخلي `private static final class ApiError extends RuntimeException` (`serialVersionUID = 1L`, `final int status`).
-
-### 7.3 [Main.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/Main.java)
-- **نقطة الانطلاق (`public final class Main`)**:
-  1. يسجل `Runtime.getRuntime().addShutdownHook(...)` بخيط اسمه `"application-cleanup"` لضمان استدعاء `ClinicApiServer.stop()` و`DatabaseConnection.getInstance().closeAll()` عند إغلاق البرنامج.
-  2. يقرأ الوضع `mode` من `args[0]` (الافتراضي `"--ui"`):
-     - `--check`: يختبر `DatabaseInitializer.init()` ويطبع عدد المستخدمين ثم يخرج.
-     - `--api`: يشغّل قاعدة البيانات و`ClinicApiServer.start()` بدون فتح المتصفح (مفيد للاختبارات).
-     - أي وضع غير `--api` (الافتراضي `--ui`): يشغّل القاعدة والخادم ثم يستدعي `openAppWindow("http://127.0.0.1:" + port + "/")`.
-  3. `openAppWindow(url)`: يبحث عن Microsoft Edge أو Google Chrome ويفتحه بوضع نافذة تطبيق مستقلة (`--app=url`) بدون شريط تبويبات؛ وإذا لم يجدهما يفتح المتصفح الافتراضي عبر `Desktop.getDesktop().browse(...)`، وكخيار أخير يطبع `"Open in browser: " + url`.
-  4. `new CountDownLatch(1).await()`: يُبقي العملية حية في الخلفية ليبقى خادم HTTP شغالاً حتى إغلاق المستخدم.
+### 7.2 [Main.java](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/java/com/clinic/Main.java) (74 سطراً)
+- يسجّل **Shutdown Hook** (`"application-cleanup"`, L19–L22) لإيقاف `ClinicApiServer` وإغلاق `DatabaseConnection`.
+- يدعم 3 أوضاع تشغيل: `--check` (L25–L35: فحص القاعدة والخروج)، `--api` (L40: خادم بلا نافذة متصفح للاختبارات)، والوضع الافتراضي `--ui` (يفتح Edge/Chrome بوضع `--app=url` عبر `ProcessBuilder` في `openAppWindow` L51–L73، ثم `Desktop.browse` كاحتياط، ثم يثبّت الخيط الرئيسي بـ `new CountDownLatch(1).await()` في L44).
 
 ---
 
-## 8. الواجهة الأمامية الكاملة (`src/main/resources/web/`)
+## 8. الواجهة الأمامية الكاملة (`src/main/resources/web/` — 3 ملفات، 1,609 سطراً)
 
-### 8.1 هيكل الصفحة [index.html](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/resources/web/index.html) (443 سطراً)
-- وثيقة HTML5 عربية كاملة (`<html lang="ar" dir="rtl">`) تربط `/app.css` في الرأس و`/app.js` في نهاية الـ `body`.
-- **شاشة تسجيل الدخول (`#login-view`)**: بطاقة `.login-card` بداخلها نموذج `#login-form` (`#login-username`, `#login-password`, `#login-error`, `#login-submit`). تكون ظاهرة افتراضياً بينما `#app-view` يحمل الصنف `.hidden`.
-- **هيكل التطبيق الرئيسي (`#app-view`)**:
-  - **الشريط الجانبي (`<aside class="sidebar">`)**:
-    - الشعار `.brand` («عيادتي» + أيقونة SVG).
-    - قائمة التنقل `#nav`: 8 أزرار تحمل `data-page="..."` (`dashboard`, `reception`, `doctor`, `finance`, `patients`, `rfid`, `reports`, `settings`).
-    - بطاقة المستخدم أسفل الشريط (`.user`): الحرف الأول `#user-avatar`، الاسم `#user-fullname`، الدور `#user-role-label`، وزر الخروج `#logout-btn`.
-  - **المنطقة الرئيسية (`<main class="main">`)**:
-    - **الشريط العلوي `.topline`**: مسار الصفحة `#crumb`، شارة «النظام متصل»، وزر التحديث `#refresh-btn`.
-    - **اللوحات الثمانية (`<section class="panel" id="...">`)** (لوحة واحدة فقط تملك الصنف `.show` في كل وقت):
-      1. `#dashboard`: التحية `#dash-greeting` وزر التاريخ `#dash-date-btn`، 4 بطاقات إحصائيات (`.stats`)، جدول طابور الانتظار `#dash-queue-body` مع زر «عرض الكل» `#dash-view-all-btn`، بطاقة حالة قارئ RFID الحية، و5 أزرار وصول سريع `#dash-quick`.
-      2. `#reception`: أزرار «استدعاء التالي» و«مريض جديد»، عمود أيمن لتسجيل الوصول (صندوق مسح RFID `.scanbox`، بحث يدوي، اختيار المريض، اختيار الطبيب، الأولوية `NORMAL`/`URGENT`/`EMERGENCY`، ملاحظات)، وعمود أيسر يعرض بطاقة المريض وبطاقة الزيارة وجدول طابور اليوم `#rec-queue-body`.
-      3. `#doctor`: زر تحديث الطابور `#doc-refresh-btn`، عمود لطابور اليوم `#doc-queue-body`، وعمود لبيانات المعاينة (معلومات المريض، حقل التشخيص `#doc-diagnosis`، حقل العلاج/الوصفة `#doc-rx-notes`، وزر `#doc-complete-btn`).
-      4. `#finance`: زر «فاتورة جديدة»، 3 بطاقات مالية (إيرادات اليوم، غير المدفوعة، إجمالي المدفوع)، مخطط أعمدة الإيرادات الأسبوعي `#fin-weekly-chart`، مخطط الدائرة `#fin-pie` + `#fin-legend`، وجدول سجل الفواتير مع فلتر `#fin-filter-select` (`all`/`unpaid`).
-      5. `#patients`: زر «تسجيل مريض»، شريط البحث `#pat-search-input`، وجدول المرضى `#pat-body` بأزرار (عرض / تعديل / حذف).
-      6. `#rfid`: بطاقة حالة القارئ، اختيار منفذ COM وتحديث المنافذ وأزرار اتصال/قطع الاتصال، البحث اليدوي بالبطاقة، صندوق نبض القلب `#rfid-hr-value` مع زر «حفظ النبض للمريض»، وبطاقة نتيجة القراءة مع زر «فتح الملف الكامل».
-      7. `#reports`: زر تحديث التقارير `#rep-refresh-btn`، 4 بطاقات ملخص، ومخطط حركة المواعيد لآخر 7 أيام `#rep-weekly-chart`.
-      8. `#settings`: زر تسجيل الخروج `#settings-logout-btn` (ضروري أيضاً على الشاشات الصغيرة حيث تختفي بطاقة المستخدم في الشريط الجانبي)، بطاقة معلومات الجلسة الحالية، وبطاقة «إدارة المستخدمين» `#set-users-card` (مخفية إلا للمدير) بجدول `#set-users-body`.
-    - أسفل `<main>`: تذييل `.footer-note` («عيادتي • متصل بخدمات Java المحلية وقاعدة بيانات PostgreSQL»).
-- **المكوّنان العامان**:
-  - `#modal-backdrop`: نافذة منبثقة موحّدة تُعاد تعبئتها ديناميكياً من `app.js` (لإضافة/تعديل مريض، عرض الملف الكامل، إنشاء فاتورة، إضافة/تعديل مستخدم).
-  - `#toast`: شريط إشعارات مؤقت أسفل الشاشة.
+### 8.1 هيكل الصفحة [index.html](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/resources/web/index.html) (472 سطراً)
+- HTML5 عربية كاملة (`<html lang="ar" dir="rtl">`, L2)، ترميز UTF-8، viewport متجاوب، و**30 أيقونة SVG مدمجة** (`stroke="currentColor"`) بدون أي CDN خارجي.
+- **شاشة الدخول `#login-view` (L11–L33)** + **الغلاف `#app-view` (L35–L456):**
+  - الشريط الجانبي `.sidebar` (L36–L88): شعار «عيادتي»، 8 أزرار `data-page`، وبطاقة المستخدم وزر الخروج.
+  - الشريط العلوي `.topline` (L91–L100): مسار `#crumb`، شارة الاتصال، وزر التحديث `#refresh-btn` بأيقونة التحديث الدائرية.
+  - **اللوحات الثمانية (`.panel`):**
+    1. `#dashboard` (L102–L155): 4 بطاقات إحصائيات، جدول الطابور، بطاقة حالة RFID، و5 أزرار وصول سريع.
+    2. `#reception` (L158–L227): صندوق `.scanbox`، بحث، اختيار مريض وطبيب وأولوية، بطاقات المريض والزيارة، وجدول طابور اليوم + زر «استدعاء التالي».
+    3. `#doctor` (L229–L266): طابور اليوم + بطاقة المعاينة (`#doc-diagnosis`, `#doc-rx-notes`, `#doc-complete-btn`).
+    4. `#finance` (L268–L323): 3 بطاقات مالية، مخطط الإيرادات الأسبوعية `#fin-weekly-chart`، مخطط الدائرة الحلقية `#fin-pie` مع المركز `#fin-pie-total` (`إجمالي الفواتير`)، وجدول سجل الفواتير بـ 7 أعمدة مع فلتر `#fin-filter-select`.
+    5. `#patients` (L325–L343): شريط البحث وجدول المرضى بأزرار (عرض / تعديل / حذف).
+    6. `#rfid` (L345–L387): حالة القارئ، منافذ COM، اتصال/قطع، بحث يدوي، نبض القلب `MAX30102` + زر الحفظ، ونتيجة القراءة مع زر «فتح الملف الكامل» المخفي حتى تُمسح بطاقة صالحة.
+    7. `#reports` (L389–L431): حقل اختيار الشهر `<input type="month" id="rep-month-input">` + أزرار تحديث/تصدير CSV/طباعة (`.no-print`)، ترويسة الطباعة `.print-head`، 4 بطاقات شهرية، مخطط وجدول أسابيع الشهر، وجدول أداء الأطباء خلال الشهر.
+    8. `#settings` (L433–L452): بيانات الجلسة الحالية في 3 بطاقات متناسقة (`.details-3`) + بطاقة «إدارة المستخدمين» للمدير فقط.
+  - النافذة المنبثقة الموحّدة `#modal-backdrop` (L458–L466) والإشعار `#toast` (L468).
 
-### 8.2 التصميم والتنسيق [app.css](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/resources/web/app.css) (558 سطراً)
-- **المتغيرات اللونية (`:root` — 11 متغيراً)**: `--navy` (#102b40 للشريط الجانبي والعناوين)، `--teal` (#168393 للأزرار الرئيسية والأيقونات)، `--paper` (#f3f7fa خلفية الصفحة)، `--white`, `--ink`, `--muted`, `--line`, `--green`, `--amber`, `--red`, `--shadow`.
-- **حيلة ذكية لاتجاه RTL مع Grid**:
-  - `.app` يستخدم `grid-template-columns: 235px 1fr; direction: ltr;` بينما `.sidebar` و`.main` بداخلهما `direction: rtl;` — مما يثبّت الشريط الجانبي في موقعه المطلوب بدقة مع بقاء النصوص والجداول عربية بالكامل.
-- **نظام البطاقات والجداول والشارات**:
-  - `.stats` (4 أعمدة)، `.finance-stats` (3 أعمدة)، `.columns` (`1.75fr` مقابل `.85fr`)، `.formgrid` (عمودان)، `.doctor-grid` (`.9fr` مقابل `1.35fr`)، `.quick` (5 أعمدة).
-  - `.pill` مع `.p-red` (طارئ/ملغى/موقوف)، `.p-amber` (مستعجل/بانتظار/غير مدفوعة)، `.p-green` (اعتيادي/مكتمل/مدفوعة/فعال)، `.p-blue` (مجدول).
-- **الرسوم البيانية بـ CSS نقي (بدون مكتبات خارجية!)**:
-  - `.chart` + `.bar`: أعمدة Flexbox تتمدد بارتفاع نسبي (`height: X%`) مع انتقال ناعم `transition: height .25s ease` وأرقام علوية (`em`) وأسماء أيام سفلية (`span`).
-  - `.pie`: دائرة `border-radius: 50%` تتلوّن بـ `conic-gradient` الذي تحسبه `app.js`.
-- **التجاوب مع الشاشات (Responsive Design)**:
-  - `@media (max-width: 1000px)`: يقلّص الشريط الجانبي إلى `190px`، يحوّل `.stats` لعمودين، `.quick` لـ 3 أعمدة، و`.doctor-grid` إلى `1fr 1fr` مع تمديد آخر بطاقة على العرض الكامل (`grid-column: 1 / -1`).
-  - `@media (max-width: 700px)`: يحوّل الشريط الجانبي إلى شريط علوي ثابت (`position: sticky`) بقائمة أفقية قابلة للتمرير، يخفي `.brand small` و`.user` و`.nav-label` و`.top-actions .online` و`.hide-mobile`، يحوّل `.columns` و`.formgrid` و`.doctor-grid` إلى عمود واحد (`1fr`)، ويجعل `.finance-stats` عمودين (`1fr 1fr`) بينما تبقى `.stats` بعمودين و`.quick` بـ 3 أعمدة.
+### 8.2 التصميم والتنسيق [app.css](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/resources/web/app.css) (217 سطراً)
+- **المتغيرات اللونية (`:root`, L1–L5):** 11 متغيراً لهوية «عيادتي» (`--navy`, `--teal`, `--paper`, `--green`, `--amber`, `--red`, `--shadow`...).
+- **التخطيط المزدوج RTL/LTR (L25–L47):** `.app` يثبّت الشبكة `235px 1fr` مع `direction: rtl` داخل `.sidebar` و`.main`، وتُعرض الأرقام بـ `direction: ltr; text-align: right` لضمان قراءة سليمة للأرقام العربية.
+- **مخططات بـ CSS نقي (L140–L161):**
+  - `.chart`/`.bar`: أعمدة Flexbox تتمدد بانتقال ناعم `transition: height .25s ease` وتلوين متناوب `:nth-child(2n)`.
+  - `.pie` (`148px`) + `.pie-center` (`96px`) + `.legend-item`: دائرة حلقية (Donut Chart) بـ `conic-gradient` تعرض إجمالي الفواتير في المنتصف.
+- **التجاوب (`@media`, L178–L203):** كسرتان عند `1000px` و`700px` (قائمة علوية مثبتة أفقية على الموبايل).
+- **ورقة الطباعة الرسمية (`@media print`, L205–L217):** `@page { size: A4; margin: 14mm; }`، `print-color-adjust: exact` للحفاظ على ألوان المخططات والشارات، إخفاء القوائم والأزرار، إظهار `.print-head`، ومنع انقسام البطاقات بـ `break-inside: avoid`.
 
-### 8.3 المنطق التفاعلي للواجهة [app.js](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/resources/web/app.js) (1,164 سطراً)
-مغلّف بالكامل داخل **IIFE** (`(() => { ... })()`) لمنع تلويث النطاق العام (`window`) وحماية المتغيرات (**Encapsulation في JS**).
+> [!TIP]
+> **ليش CSS نقي (`conic-gradient` + `@media print`) بدل Chart.js ومكتبات PDF في Java (iText/JasperReports)؟**
+> 1. **مقابل Chart.js:** وفّرنا ~200 KB من JS وأنتجنا رسوماً حادة لا تتشوّه عند الطباعة أو التكبير بـ 25 سطراً فقط.
+> 2. **مقابل iText / PDFBox:** مكتبات PDF في Java تعاني بشدة مع تشكيل وربط الحروف العربية RTL وتحتاج خطوطاً ومكتبات إضافية؛ بينما `window.print()` مع `@media print` يستفيد من محرك Edge/Chrome لإخراج طباعة عربية مثالية و«حفظ كـ PDF» بـ 13 سطر CSS وصفر JARs!
 
-#### الثوابت وحالة التطبيق
-- **الثوابت**: `TITLES` (عناوين الصفحات)، `ROLE_LABELS` (ترجمة الأدوار)، `ROLE_PAGES` (خريطة الصفحات المسموحة لكل دور: المدير 8، الاستقبال 6، الطبيب 4)، `PRIORITY_META`، `APPT_STATUS`، `INV_TYPE` (`TREATMENT: 'وصفة الطبيب'`).
-- **كائن `state` (17 خاصية)**: `token`, `user`, `page`, `pollTimer`, `polling`, `rfidSeq`, `hrSeq`, `lastBpm`, `lastDevKey`, `device`, `doctors`, `patientsCache`, `recPatient`, `docAppts`, `docSelectedAppt`, `rfidPatient`, `usersCache`.
+### 8.3 المنطق التفاعلي للواجهة [app.js](file:///c:/Users/krar9/OneDrive/Desktop/java%20project/src/main/resources/web/app.js) (920 سطراً)
+مغلّف بالكامل في **IIFE** (`(() => { ... })();`, L1–L920)؛ ويحتوي `state` بـ **17 خاصية** (L25–L30) بدون أي متغيرات عامة.
 
-#### الدوال الأساسية والبنية التحتية
-- `$(id)`: اختصار `document.getElementById(id)`.
-- `esc(val)`: **حماية من XSS** — تحوّل `& < > " '` إلى كيانات HTML آمنة قبل أي إدراج داخل `innerHTML`، وتعرض `—` للقيم الفارغة.
-- `rawVal`, `fmtNum` (تنسيق أرقام عربية `Intl.NumberFormat('ar-EG')`), `fmtTime`, `fmtDate`, `initialChar`, `toast(msg, isError)` (إشعار يختفي بعد 2.8 ثانية).
-- **`api(method, path, body, { silent })`**:
-  - تضيف `Authorization: Bearer ${state.token}` تلقائياً.
-  - إذا أعاد الخادم `401` مع وجود `state.token` تستدعي `forceSignOut(...)` لإرجاع المستخدم لشاشة الدخول.
-  - تعرض رسالة الخطأ القادمة من Java (`data.error`) في `toast` ما لم يكن `silent: true`.
-- `openModal` / `closeModal`: تديران النافذة المنبثقة وتغلقانها عند الضغط على «إغلاق» أو خارج الصندوق.
-- **الصلاحيات والتنقل**: `hasRole(...roles)`, `allowedPages()`, `applyRoleVisibility()` (تخفي الأزرار والصفحات غير المصرح بها في `#nav` و`#dash-quick`، وتضبط ظهور `#rec-new-patient-btn` و`#pat-new-btn` و`#set-users-card` و`#rfid-open-profile-btn` و`#rfid-save-hr-btn`)، و`showPage(id)` (تمنع الدخول لصفحة غير مصرح بها وتحدّث `#crumb` ثم تستدعي `refreshCurrentPage()`).
-- **الدخول والخروج**: حدث `#login-form` ← `enterApp()` (يعرض التحية الصباحية/المسائية، التاريخ، يطبق الصلاحيات، يفتح `dashboard`، ويبدأ `startDevicePolling()`). و`signOut()` / `forceSignOut()` توقفان الـ polling وتصفّران الحالة.
-
-#### الاستطلاع الخلفي للهاردوير (ESP32 Polling)
-- `startDevicePolling()` / `stopDevicePolling()`: تستعلم من `GET /api/device/state` كل `1200ms`.
-- `pollDeviceState()`: تتوقف تلقائياً إذا كانت الصفحة مخفية (`document.hidden`) أو كان هناك طلب جارٍ (`state.polling`) لمنع تكدس الطلبات. تقارن `s.rfidSeq > state.rfidSeq` و`s.heartRateSeq > state.hrSeq` لتتفاعل فقط مع القراءات الجديدة!
-- `updateDeviceIndicators(dev)`: تحسب مفتاحاً نصياً `lastDevKey = "${ok}|${portLabel}|${statusText}"` ولا تعدّل الـ DOM إلا إذا تغيّرت الحالة فعلاً (تحسين أداء يمنع البطء).
-- `onLiveCardScanned(uid)`: إذا كان المستخدم في صفحة **الاستقبال** تبحث فوراً في الاستقبال (`receptionLookup`) وتجهّز المريض للتسجيل؛ وإلا تبحث في صفحة RFID وتعرض إشعاراً فورياً.
-
-#### دوال الشاشات الثمانية بالتفصيل
-1. **الرئيسية (`loadDashboard`)**: تجلب `/api/dashboard` و`/api/queue/today`؛ تكيّف البطاقة الرابعة حسب الصلاحية (إيرادات اليوم للمدير والاستقبال، ومواعيد اليوم للطبيب)، وتوجّه زر «عرض الكل» (`#dash-view-all-btn`) ديناميكياً إلى `doctor` للطبيب و`reception` لغيره، وتعرض أول 6 مراجعين في الطابور.
-2. **الاستقبال (`loadReception`, `setReceptionPatient`, `updateReceptionVisitCard`, `receptionLookup`, `renderReceptionQueue`)**:
-   - تحمل الأطباء والمرضى والطابور بالتوازي عبر `Promise.all`.
-   - `receptionLookup(raw)` تنفذ **بحثاً ذكياً بـ 3 مستويات**: (1) تجرب `/api/rfid/...`، فإن فشل (2) وإذا كان النص أرقاماً فقط (`/^\d+$/`) تجرب `/api/patients/{id}`، وإلا (3) تبحث نصياً عبر `/api/patients?q=...` (وتدعم مفتاح `Enter` في `#rec-lookup-input`).
-   - أحداث الأزرار: تسجيل الوصول الفوري (`POST /api/appointments` مع `checkIn: true`)، استدعاء التالي (`POST /api/queue/next`)، إلغاء موعد (`data-cancel-appt` بـ Event Delegation)، وفتح نافذة مريض جديد.
-3. **الطبيب (`loadDoctor`, `renderDoctorQueue`, `selectDoctorAppointment`, `doc-complete-btn`)**:
-   - تدمج `/api/queue/today` و`/api/appointments?date=today` مع إزالة التكرار عبر `Set` واستبعاد الملغى `CANCELLED`؛ وتعرض اسم الطبيب بجانب المريض (`• <doctorName>`) فقط عندما يكون المستخدم `ADMIN`.
-   - عند اختيار مريض تجلب تفاصيله الكاملة (`/api/patients/{id}`) لعرض العمر والهاتف وفصيلة الدم، وتملأ حقلي التشخيص والوصفة.
-   - عند الحفظ تتحقق من اختيار مراجع وكتابة التشخيص وترسل `POST /api/appointments/{id}/complete`.
-4. **المالية (`loadFinance`, `renderBarChart`, `renderFinancePie`, `#fin-new-invoice-btn`)**:
-   - تجلب `/api/reports/summary` والفواتير (الكل أو `status=unpaid`) عبر `Promise.all`.
-   - ترسم مخطط الأعمدة (`renderBarChart` بارتفاع أدنى `4%` للصفر و`Math.max(8, pct)` للقيم الموجبة لضمان وضوح الأعمدة) ومخطط الدائرة والجدول، وتدعم زر «تسجيل الدفع» (`data-pay-inv`) ونافذة إنشاء فاتورة جديدة.
-5. **المرضى (`loadPatients`, `openPatientModal`, `openPatientProfileModal`)**:
-   - بحث (يدعم مفتاح `Enter` في `#pat-search-input`)، إضافة، تعديل، حذف، وعرض السجل الطبي الكامل (`/api/patients/{id}/history`: بيانات المريض + آخر 6 زيارات بالتشخيص والعلاج + آخر 6 فواتير لمن يملك الصلاحية + آخر 5 قياسات نبض).
-   - **ميزة التحويل المباشر في `openPatientModal`**: عند تسجيل مريض جديد فقط (`!isEdit`) يظهر خيار اختيار الطبيب والأولوية؛ وإذا اختار المستخدم طبيباً ينفذ طلبين متتاليين: `POST /api/patients` ثم `POST /api/appointments` (`checkIn: true`).
-6. **قارئ RFID (`loadRfidPage`, `refreshSerialPorts`, `rfidLookup`, `#rfid-connect-btn`, `#rfid-save-hr-btn`)**:
-   - تحديث قائمة منافذ COM، الاتصال والقطع، البحث اليدوي (مع دعم `Enter` في `#rfid-manual-input`) أو الحي بالبطاقة، فتح الملف الكامل، وحفظ آخر قراءة نبض `state.lastBpm` في `/api/vitals` مرتبطة بالمريض الممسوح.
-7. **التقارير (`loadReports`)**: تجلب `/api/dashboard` و`/api/reports/summary` بالتوازي وتعرض 4 مؤشرات ومخطط حركة المواعيد لآخر 7 أيام عبر إعادة استخدام `renderBarChart`.
-8. **الإعدادات والمستخدمين (`loadSettings`, `openUserModal`)**: تعرض بيانات الجلسة الحالية، وللمدير فقط (`hasRole('ADMIN')`) تعرض جدول المستخدمين مع نافذة إضافة/تعديل مستخدم وتفعيل/إيقاف الحساب (`toggle-active`).
+- **البنية التحتية والأمان (L32–L170):**
+  - `esc(v)` (L35–L36): **حماية XSS** بتحويل `& < > " '` قبل أي إدراج في `innerHTML`.
+  - `fmtNum` (`Intl.NumberFormat('ar-EG')`, L37–L38), `fmtGender`, `fmtTime`, `fmtDate`, `toast` (L53–L60).
+  - `api(method, path, body, { silent })` (L62–L80): يرفق `Authorization: Bearer`، يعالج `401` بالخروج التلقائي `signOut`, ويعرض أخطاء الخادم.
+  - `PAGE_LOADERS` + `applyRoleVisibility()` (`new Set(allowedPages())`, L100–L108) + `showPage()` (L110–L117) + تفويض الأحداث (Event Delegation بـ `.closest()` في 9 مواضع).
+- **الاستطلاع الحي للـ ESP32 (L173–L240):**
+  - `pollDeviceState()` (L183–L202): يستعلم كل `1200ms`، يتوقف عند إخفاء التبويب (`document.hidden`) أو أثناء طلب جارٍ (`state.polling`)، ويقارن `rfidSeq`/`heartRateSeq` (العدّاد التسلسلي `AtomicLong` من السيرفر).
+  - **ليش `AtomicLong` Polling بدل WebSockets أو مقارنة قيمة البطاقة؟** لأن `HttpServer` المدمج لا يدعم WebSockets، كما أن مقارنة العداد التسلسلي تضمن اكتشاف مسح **نفس البطاقة مرتين متتاليتين** دون ضياع أي حدث!
+  - `onLiveCardScanned(uid)` (L225–L240): توجيه ذكي حسب السياق — إذا كانت نافذة مريض مفتوحة يعبّئ `#pf-rfid` فوراً، وإذا كان المستخدم في الاستقبال يبحث عن المريض لتحضير الزيارة، وإلا يفتح نتيجة RFID مع إشعار.
+- **الشاشات الثمانية والنوافذ المنبثقة (L243–L920):**
+  1. `loadDashboard` (L243–L269): `Promise.all` للداشبورد والطابور وتكييف البطاقة الرابعة حسب الصلاحية.
+  2. الاستقبال (L272–L389): `loadReception` (`Promise.all` لـ 3 مسارات)، `receptionLookup` (بحث متدرج: RFID ← رقم ملف `/^\d+$/` ← بحث نصي)، تسجيل الوصول، استدعاء التالي، والإلغاء.
+  3. الطبيب (L395–L463): دمج الطابور ومواعيد اليوم بـ `Set` دون تكرار، **قفل الحقول وزر الحفظ للمواعيد المكتملة (`COMPLETED`)** (L425–L428)، وإكمال المعاينة وإصدار الفاتورة تلقائياً.
+  4. المالية (L466–L554): `renderBarChart`، `renderFinancePie` (دائرة المدفوعة مقابل غير المدفوعة بـ `conic-gradient`)، تسجيل الدفع، ونافذة إنشاء فاتورة جديدة.
+  5. المرضى (L557–L675): بحث، `openPatientModal` (مع تحويل مباشر اختياري لطبيب)، `openPatientProfileModal` (السجل الطبي والمالي الكامل)، و**نافذة تأكيد `window.confirm` قبل الحذف النهائي** (L673).
+  6. قارئ RFID (L678–L763): منافذ COM، اتصال/قطع، نتيجة القراءة، `openLinkRfidModal` (يربط بطاقة بمريض حالي بـ `{ ...p, rfidUid: uid }`)، وحفظ نبض القلب (`POST /api/vitals`).
+  7. **التقارير الشهرية (L766–L851):** `currentMonthStr`, `fmtMonthLabel`, `loadReports` (`?month=YYYY-MM`), الطباعة عبر `window.print()`, وتصدير Excel في **`exportReportCsv()` (L818–L846)** الذي يسبق المحتوى بـ **`\uFEFF` (UTF-8 BOM)** واقتباس RFC 4180 و`\r\n` حتى يفتح Excel العربي الملف بدون تشويه للحروف وبلا حاجة لمكتبة Apache POI (~15 MB)!
+  8. الإعدادات والمستخدمون (L853–L920): عرض الجلسة وإدارة المستخدمين للمدير، مع **إظهار حقلي التخصص والأجرة للطبيب فقط** (`syncDocFields`, L889–L891) وتبديل التفعيل/الإيقاف.
 
 ---
 
@@ -728,56 +576,76 @@ classDiagram
 
 | المبدأ / النمط | أين طُبّق في المشروع؟ | لماذا استُخدم (الفائدة الفعلية)؟ |
 | --- | --- | --- |
-| **Encapsulation (التغليف)** | كل كلاسات `com.clinic.model` (`Patient`, `Appointment`, `Invoice`, `VitalSign`, `User`, `Doctor`) + IIFE في `app.js`. | حماية البيانات بحقول `private` وتطبيق قواعد تنظيف/تحقق داخل الـ Setters (مثل `setRfidUid` و`setConsultationFee` و`setPriority` و`setAmount`). |
-| **Abstraction (التجريد)** | `abstract class User`, `interface GenericDao<T>`, `abstract class BaseDao<T>`, `interface DeviceListener`. | فصل «ماذا يفعل المكوّن» عن «كيف ينفذه»؛ إخفاء تفاصيل JDBC والهاردوير عن باقي الطبقات. |
-| **Inheritance (الوراثة)** | `Admin`, `Doctor`, `Receptionist` يرثون من `User`؛ والـ 5 DAOs (`UserDao`, `PatientDao`, `AppointmentDao`, `InvoiceDao`, `VitalSignDao`) ترث من `BaseDao<T>`. | منع تكرار الحقول والدوال المشتركة (DRY) وإضافة خصائص خاصة للابن (`Doctor` يضيف `specialty` و`consultationFee`). |
-| **Polymorphism (تعدد الأشكال)** | `User.hasPermission()` يستدعي `getPermissions()`؛ `UserFactory.create()` يعيد `User`؛ `BaseDao.queryList()` يستدعي `map(rs)`؛ و`toString()` في `Doctor`. | تعامل `ClinicApiServer` و`UserDao` مع كل المستخدمين كـ `User` واحد مع اختلاف الصلاحيات والسلوك وقت التشغيل. |
-| **Generics (التعميم)** | `GenericDao<T>` و`BaseDao<T>`. | كتابة كود قاعدة البيانات مرة واحدة مع ضمان سلامة الأنواع (Type Safety) وقت الترجمة. |
-| **Factory Pattern** | `UserFactory.create(Role)`. | مركزية إنشاء الكائنات الفرعية (`Admin`/`Doctor`/`Receptionist`) حسب الـ `Role`. |
-| **Singleton Pattern** | `AppConfig`, `DatabaseConnection`, `Esp32SerialManager`. | ضمان نسخة وحيدة مشتركة للإعدادات وإدارة الاتصالات ومنفذ الـ COM لتفادي تعارض الموارد. |
-| **Template Method Pattern** | `BaseDao.queryOne()` و`BaseDao.queryList()` مع `abstract map(ResultSet)`. | تثبيت خطوات تنفيذ JDBC وإغلاق الموارد في الأب، وترك تحويل الصف لكائن لكل DAO ابن. |
-| **Observer Pattern** | `DeviceListener` + `Esp32SerialManager` + `ClinicApiServer.DEVICE_LISTENER`. | بث أحداث بطاقة RFID ونبض القلب فورياً دون ربط طبقة الهاردوير بـ HTTP أو الواجهة. |
-| **Composition (التركيب)** | `BillingService` يحتوي `InvoiceDao` و`UserDao`؛ `Appointment` يرتبط بـ `AppointmentStatus`؛ `Invoice` يرتبط بـ `InvoiceType` و`InvoiceStatus`. | بناء وظائف مركبة من مكونات صغيرة مستقلة قابلة لإعادة الاستخدام. |
-| **Method Overloading** | `AppConfig.getJdbcUrl()` و`AppConfig.getJdbcUrl(String databaseName)`. | توفير نفس العملية بواجهتين مرنتين حسب الحاجة (قاعدة المشروع الافتراضية أو قاعدة `postgres` للإنشاء). |
-| **Pattern Matching (`instanceof`)** | `UserDao`, `BillingService`, `BaseDao.bind`, `Json.write`, `ClinicApiServer` (`userDto`, `integer`, `applyDoctorFields`). | فحص النوع والتحويل الآمن بسطر واحد واضح (ميزة Java 16+). |
-| **Inner & Anonymous Classes** | `ClinicApiServer.DEVICE_LISTENER` (Anonymous Inner Class)، `Json.Parser` و`ClinicApiServer.ApiError` (Static Nested Classes). | حصر الكلاسات المساعدة داخل الكلاس المالك ومنع تسربها للخارج. |
-| **Interface `default` Methods** | `DeviceListener` (`onCardScanned`, `onHeartRate`, `onStatus`). | السماح للمستمع بتجاوز الأحداث التي تهمه فقط دون إجباره على تنفيذ الفارغة. |
-| **`final` Utility Classes & `EnumSet`** | `UserFactory`, `DatabaseInitializer`, `PasswordUtil`, `Json`, `ClinicApiServer`, `Main` + ثوابت `EnumSet` في `Admin`/`Doctor`/`Receptionist`. | منع الوراثة والإنشاء غير المقصود، وتمثيل الصلاحيات بأعلى كفاءة في الذاكرة. |
-| **Lambdas & Method References** | `Consumer<DeviceListener>` في `Esp32SerialManager`، و`ClinicApiServer::handle` و`ClinicApiServer::patientDto` و`Enum::name`. | كتابة دوال تحويل وبث أحداث مختصرة وواضحة. |
-| **Concurrency & Thread-Safety** | `ThreadLocal` + `ConcurrentHashMap` (`DatabaseConnection`, `ClinicApiServer`)، `AtomicLong` + `volatile` + `FixedThreadPool(8)`، `CopyOnWriteArrayList` + `synchronized` (`Esp32SerialManager`)، وقفل SQL `FOR UPDATE SKIP LOCKED` (`AppointmentDao.callNext`). | ضمان سلامة التزامن بين طلبات HTTP المتعددة وخيط قارئ ESP32 ومنع تعارض استدعاء الطابور. |
+| **Encapsulation (التغليف)** | كل كلاسات `com.clinic.model` + IIFE في `app.js`. | حماية البيانات بـ `private` وتنظيف المدخلات في الـ Setters (`setRfidUid`, `setConsultationFee`, `setPriority`, `setAmount`). |
+| **Abstraction (التجريد)** | `abstract class User`, `interface GenericDao<T>`, `abstract class BaseDao<T>`, `interface DeviceListener`. | فصل العقد عن التنفيذ؛ عزل JDBC والهاردوير عن باقي الطبقات. |
+| **Inheritance (الوراثة)** | `Admin`, `Doctor`, `Receptionist` ← `User`؛ والـ 5 DAOs ← `BaseDao<T>`. | منع التكرار (DRY) وتخصيص خصائص `Doctor` (`specialty`, `consultationFee`). |
+| **Polymorphism (تعدد الأشكال)** | `User.hasPermission()`, `UserFactory.create()`, `BaseDao.queryList()` → `map(rs)`, و`Doctor.toString()`. | معالجة كل المستخدمين كـ `User` واحد مع سلوك وصلاحيات مختلفة وقت التشغيل. |
+| **Generics (التعميم)** | `GenericDao<T>` و`BaseDao<T>`. | كتابة كود JDBC مرة واحدة بسلامة أنواع كاملة وقت الترجمة. |
+| **Factory Pattern** | `UserFactory.create(Role)` بـ Exhaustive Switch Expression. | مركزية إنشاء الكائنات الفرعية وإجبار المترجم على تغطية كل دور جديد. |
+| **Singleton Pattern** | `AppConfig` (Eager), `DatabaseConnection` (Lazy `synchronized`), `Esp32SerialManager` (Eager). | نسخة وحيدة مشتركة للإعدادات والاتصالات ومنفذ COM لمنع تضارب الموارد. |
+| **Template Method Pattern** | `BaseDao.queryOne()` / `queryList()` + `abstract map(ResultSet)`. | توحيد فتح/ربط/إغلاق JDBC في الأب وترك تحويل الصف لكل DAO ابن. |
+| **Observer Pattern** | `DeviceListener` + `Esp32SerialManager` + `ClinicApiServer.DEVICE_LISTENER`. | فك الارتباط الكامل بين السيريال وطبقة HTTP مع عزل أخطاء المستمعين. |
+| **Composition (التركيب)** | `BillingService` يحتوي `InvoiceDao` و`UserDao`؛ `Appointment` ← `AppointmentStatus`. | بناء خدمات مركبة دون وراثة مصطنعة. |
+| **Method Overloading** | `AppConfig.getJdbcUrl()` و`getJdbcUrl(String databaseName)`. | واجهة مرنة للاتصال بقاعدة `postgres` الإدارية أو قاعدة العيادة. |
+| **Pattern Matching (`instanceof`)** | `UserDao`, `BillingService`, `BaseDao.bind`, `ClinicApiServer` (`userDto`, `integer`, `applyDoctorFields`). | فحص النوع والتحويل الآمن بسطر واحد واضح (Java 16+). |
+| **Concurrency & Thread-Safety** | `ThreadLocal` + `ConcurrentHashMap` + `AtomicLong` + `volatile` + `FixedThreadPool(8)` + `CopyOnWriteArrayList` + `FOR UPDATE SKIP LOCKED`. | سلامة التزامن بين 8 خيوط HTTP وخيط ESP32 ومنع تضارب استدعاء الطابور. |
 
-### 9.2 مخطط تسلسل عملي: من مسح بطاقة RFID حتى الفاتورة والتقرير
+### 9.2 مخطط التسلسل الكامل: من مسح بطاقة RFID حتى التقرير الشهري المطبوع
 
 ```mermaid
 sequenceDiagram
-    participant ESP as ESP32 (RFID)
+    participant ESP as ESP32 (RFID + HR)
     participant SER as Esp32SerialManager
     participant API as ClinicApiServer
     participant UI as Web UI (app.js)
-    participant ADAO as AppointmentDao / BaseDao
+    participant ADAO as AppointmentDao
     participant BSVC as BillingService
-    participant IDAO as InvoiceDao / BaseDao
+    participant IDAO as InvoiceDao
     participant DB as PostgreSQL
 
     ESP->>SER: "RFID:A1B2C3D4"
     SER->>API: onCardScanned("A1B2C3D4") [Observer]
+    API->>DB: SELECT * FROM patients WHERE UPPER(rfid_uid)=UPPER(?)
+    API->>SER: sendLine("CARD:OK")
+    SER->>ESP: "CARD:OK\n" (LED/Buzzer)
     UI->>API: GET /api/device/state (poll 1.2s)
     API-->>UI: { lastRfid: "A1B2C3D4", rfidSeq: 1 }
-    UI->>API: GET /api/rfid/A1B2C3D4
-    API-->>UI: Patient DTO
-    UI->>API: POST /api/appointments { checkIn: true, priority: "URGENT" }
-    API->>ADAO: insert(Appointment)
-    ADAO->>DB: INSERT INTO appointments (status='WAITING')
+    UI->>API: POST /api/appointments { priority: "URGENT" }
+    API->>ADAO: insert(Appointment: WAITING)
+    ADAO->>DB: INSERT INTO appointments
+    UI->>API: POST /api/queue/next
+    API->>ADAO: callNext() [FOR UPDATE SKIP LOCKED]
+    ADAO->>DB: UPDATE appointments SET status='IN_PROGRESS'
     UI->>API: POST /api/appointments/{id}/complete { diagnosis, treatmentNotes }
     API->>ADAO: update(status='COMPLETED')
     API->>BSVC: createConsultationInvoice(appt, doctor)
-    BSVC->>IDAO: insert(Invoice: CONSULTATION, UNPAID)
-    IDAO->>DB: INSERT INTO invoices
+    BSVC->>IDAO: insert(Invoice: UNPAID, "استشارة — ...")
     UI->>API: POST /api/invoices/{id}/paid
-    API->>IDAO: markPaid(id)
-    IDAO->>DB: UPDATE invoices SET status='PAID', paid_at=now()
-    UI->>API: GET /api/reports/summary
-    API->>IDAO: sumPaidToday / sumByStatus / sumByType / sumPaidByDay(7)
-    API->>ADAO: countByDay(7)
-    API-->>UI: Financial & Weekly Charts JSON
+    API->>IDAO: markPaid(id) [PAID + paid_at=now()]
+    UI->>API: GET /api/reports/summary?month=2026-12
+    API->>ADAO: countByMonth / countByDayRange / doctorStats [start, end)
+    API->>IDAO: sumByStatusInRange / sumPaidByDayRange [start, end)
+    API-->>UI: Monthly JSON -> Charts + A4 Print + UTF-8 BOM CSV
 ```
+
+---
+
+## 10. بنك القرارات الهندسية (ليش اختارينا هذا؟) — ملخص جاهز للمناقشة
+
+| القرار التقني | ماذا اخترنا؟ | البديل الشائع | لماذا خيارنا أفضل هنا؟ | المقايضة الصريحة (Trade-off) |
+| --- | --- | --- | --- | --- |
+| **البنية العامة** | Java 17 + `HttpServer` مدمج + Vanilla SPA | Spring Boot + React / JavaFX | 3 JARs فقط، إقلاع <1 ثانية، صفر إنترنت، وRTL عربي متفوق | توجيه HTTP وتحديث DOM يدوي |
+| **البناء** | `build.bat` / `run.bat` + `--release 17` | Maven / Gradle | يعمل Offline على أي مختبر مع تخطي Java 8 تلقائياً | تحديث JARs يدوياً |
+| **قاعدة البيانات** | PostgreSQL + RLS + `CHECK` | SQLite / MySQL | دعم `FOR UPDATE SKIP LOCKED`، `FILTER`، `ILIKE`، وRLS | يتطلب خادم PostgreSQL محلي |
+| **الدقة المالية** | `NUMERIC(10,2)` + `BigDecimal` | `DOUBLE` / `float` | يمنع أخطاء التقريب الثنائية في المجاميع المالية | كود مقارنة أطول قليلاً (`compareTo`) |
+| **سياسة الحذف** | `CASCADE` للمريض؛ `active=FALSE` للموظف | `CASCADE` للجميع | حذف مريض لا يترك يتامى، ومنع حذف طبيب يحمي تاريخ المرضى | حذف مريض يغيّر مجاميع تاريخية |
+| **إدارة الاتصالات** | `ThreadLocal<Connection>` + فحص كل `15s` | اتصال واحد أو HikariCP | آمن مع 8 خيوط بلا تعارض معاملات وبلا JAR إضافي | مرتبط بعدد الخيوط الثابت (8+1) |
+| **الـ DAO** | `GenericDao<T>` + `BaseDao<T>` (JDBC) | Hibernate / JPA | تحكم كامل بـ SQL المتقدم وبلا تعقيد أو N+1 خفي | أخطاء SQL تُكتشف وقت التشغيل |
+| **طابور الانتظار** | `FOR UPDATE SKIP LOCKED` داخل Transaction | `SELECT` ثم `UPDATE` | يمنع استدعاء نفس المريض مرتين بدون حجب الموظف الآخر | صياغة خاصة بـ PostgreSQL 9.5+ |
+| **نطاق التقارير الشهرية** | نصف مفتوح `[start, end)` (`>= AND <`) | `BETWEEN` / `EXTRACT` | يشمل الميكروثانية والسنوات الكبيسة ويدعم الفهارس | يتطلب تمرير حدّين (`mStart`, `mEnd`) |
+| **تحليل JSON** | `Gson 2.11.0` + `LONG_OR_DOUBLE` + محوّلات `java.time` | محلل يدوي / `new Gson()` | يتفادى `InaccessibleObjectException` في Java 17 وتحويل الأرقام لـ `Double` | `Map` غير مكتوب الأنواع للطلبات |
+| **تشفير كلمات المرور** | `PBKDF2WithHmacSHA256` (310k) + `MessageDigest.isEqual` | `SHA-256` / `Argon2` | معيار OWASP، مدمج في JDK، ومحصّن ضد Timing Attacks | ليس Memory-Hard مثل Argon2 |
+| **الجلسات والشبكة** | `127.0.0.1` + `ConcurrentHashMap` Bearer | `0.0.0.0` / JWT | منع التنصت على الشبكة وإلغاء فوري للجلسة عند الخروج | محلي فقط وتُمسح الجلسات عند إعادة التشغيل |
+| **تواصل ESP32** | `Observer` + `AtomicLong` Polling (`1.2s`) + `CARD:OK/DENY` | WebSockets / SSE | لا يستنزف الـ Thread Pool، يلتقط تكرار نفس البطاقة، ورد فوري للـ LED | تأخير واجهة أقصاه `1.2` ثانية |
+| **المخططات والطباعة وExcel** | CSS `conic-gradient` + `@media print` A4 + CSV بـ `\uFEFF` | Chart.js + iText + Apache POI | صفر مكتبات خارجية، تشكيل عربي مثالي بالطباعة، وفتح عربي سليم في Excel | بدون تلميحات تفاعلية أو معادلات `.xlsx` |
+| **تبسيط الفواتير والتقارير** | حذف `InvoiceType`؛ مالية يومية/أسبوعية + تقارير شهرية | خلطهما / إبقاء نوع واحد | صفر تكرار، دائرة مالية مفيدة (مدفوع/غير مدفوع)، وتقرير شهري حقيقي | لا يوجد تصنيف فواتير متعدد حالياً |

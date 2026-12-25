@@ -1,32 +1,19 @@
 (() => {
   const TITLES = {
-    dashboard: 'الرئيسية',
-    reception: 'الاستقبال',
-    doctor: 'الطبيب',
-    finance: 'المالية والتقارير',
-    patients: 'المرضى',
-    rfid: 'قارئ RFID',
-    settings: 'الإعدادات',
+    dashboard: 'الرئيسية', reception: 'الاستقبال', doctor: 'الطبيب', finance: 'المالية',
+    patients: 'المرضى', rfid: 'قارئ RFID', reports: 'التقارير', settings: 'الإعدادات',
   };
-
-  const ROLE_LABELS = {
-    ADMIN: 'مدير النظام',
-    RECEPTIONIST: 'موظف استقبال',
-    DOCTOR: 'طبيب',
-  };
-
+  const ROLE_LABELS = { ADMIN: 'مدير النظام', RECEPTIONIST: 'موظف استقبال', DOCTOR: 'طبيب' };
   const ROLE_PAGES = {
-    ADMIN: ['dashboard', 'reception', 'doctor', 'finance', 'patients', 'rfid', 'settings'],
+    ADMIN: ['dashboard', 'reception', 'doctor', 'finance', 'patients', 'rfid', 'reports', 'settings'],
     RECEPTIONIST: ['dashboard', 'reception', 'finance', 'patients', 'rfid', 'settings'],
     DOCTOR: ['dashboard', 'doctor', 'rfid', 'settings'],
   };
-
   const PRIORITY_META = {
     EMERGENCY: { label: 'طارئ', cls: 'p-red' },
     URGENT: { label: 'مستعجل', cls: 'p-amber' },
     NORMAL: { label: 'اعتيادي', cls: 'p-green' },
   };
-
   const APPT_STATUS = {
     SCHEDULED: { label: 'مجدول', cls: 'p-blue' },
     WAITING: { label: 'بانتظار الدخول', cls: 'p-amber' },
@@ -36,65 +23,32 @@
   };
 
   const state = {
-    token: null,
-    user: null,
-    page: 'dashboard',
-    pollTimer: null,
-    polling: false,
-    rfidSeq: 0,
-    hrSeq: 0,
-    lastBpm: null,
-    lastDevKey: '',
-    device: { connected: false, port: null, status: 'DISCONNECTED' },
-    doctors: [],
-    patientsCache: [],
-    recPatient: null,
-    docAppts: [],
-    docSelectedAppt: null,
-    rfidPatient: null,
-    usersCache: [],
+    token: null, user: null, page: 'dashboard',
+    pollTimer: null, pollMs: 1200, polling: false, rfidSeq: 0, hrSeq: 0, lastBpm: null, lastDevKey: '',
+    hrActive: false, hrLastDoneId: 0,
+    doctors: [], patientsCache: [], recPatient: null,
+    docAppts: [], docSelectedAppt: null, rfidPatient: null, usersCache: [], lastReport: null,
   };
 
   const $ = (id) => document.getElementById(id);
-
-  function esc(val) {
-    if (val === null || val === undefined || val === '') return '—';
-    return String(val)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
-  function rawVal(val) {
-    return val === null || val === undefined ? '' : String(val);
-  }
-
+  const setText = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+  const rawVal = (v) => (v === null || v === undefined ? '' : String(v));
+  const esc = (v) => (v === null || v === undefined || v === '' ? '—' : String(v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'));
   const numFmt = new Intl.NumberFormat('ar-EG');
-  function fmtNum(n) {
-    const num = Number(n || 0);
-    return Number.isFinite(num) ? numFmt.format(Math.round(num)) : '0';
-  }
-
-  function fmtTime(iso) {
+  const fmtNum = (n) => (Number.isFinite(Number(n || 0)) ? numFmt.format(Math.round(Number(n || 0))) : '0');
+  const fmtGender = (g) => (g === 'Male' ? 'ذكر' : g === 'Female' ? 'أنثى' : (g || ''));
+  const initialChar = (name) => ((name || 'م').trim().charAt(0) || 'م');
+  const fmtTime = (iso) => {
     if (!iso) return '—';
     const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return esc(iso);
-    return d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-  }
-
-  function fmtDate(iso) {
+    return Number.isNaN(d.getTime()) ? esc(iso) : d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+  };
+  const fmtDate = (iso) => {
     if (!iso) return '—';
     const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return esc(iso);
-    return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
-  }
-
-  function initialChar(name) {
-    const s = (name || 'م').trim();
-    return s ? s.charAt(0) : 'م';
-  }
+    return Number.isNaN(d.getTime()) ? esc(iso) : d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+  };
 
   let toastTimer = null;
   function toast(msg, isError = false) {
@@ -110,18 +64,12 @@
     const headers = { Accept: 'application/json' };
     if (state.token) headers.Authorization = `Bearer ${state.token}`;
     if (body !== null) headers['Content-Type'] = 'application/json; charset=utf-8';
-    const res = await fetch(path, {
-      method,
-      headers,
-      body: body !== null ? JSON.stringify(body) : undefined,
-    });
+    const res = await fetch(path, { method, headers, body: body !== null ? JSON.stringify(body) : undefined });
     const text = await res.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = null; }
     if (!res.ok) {
-      if (res.status === 401 && state.token) {
-        forceSignOut('انتهت الجلسة. سجل الدخول مجدداً.');
-      }
+      if (res.status === 401 && state.token) signOut('انتهت الجلسة. سجل الدخول مجدداً.', false);
       const msg = (data && data.error) || `فشل الطلب (${res.status})`;
       if (!silent) toast(msg, true);
       throw new Error(msg);
@@ -130,38 +78,30 @@
   }
 
   function openModal(title, html, onReady) {
-    $('modal-title').textContent = title;
+    setText('modal-title', title);
     $('modal-body').innerHTML = html;
     $('modal-backdrop').classList.remove('hidden');
     if (onReady) onReady();
   }
-
   function closeModal() {
     $('modal-backdrop').classList.add('hidden');
     $('modal-body').innerHTML = '';
   }
-
   $('modal-close').addEventListener('click', closeModal);
-  $('modal-backdrop').addEventListener('click', (e) => {
-    if (e.target === $('modal-backdrop')) closeModal();
-  });
+  $('modal-backdrop').addEventListener('click', (e) => { if (e.target === $('modal-backdrop')) closeModal(); });
 
-  function hasRole(...roles) {
-    return state.user && roles.includes(state.user.role);
-  }
+  const hasRole = (...roles) => Boolean(state.user && roles.includes(state.user.role));
+  const allowedPages = () => (state.user && ROLE_PAGES[state.user.role]) || ['dashboard', 'settings'];
 
-  function allowedPages() {
-    return (state.user && ROLE_PAGES[state.user.role]) || ['dashboard', 'settings'];
-  }
+  const PAGE_LOADERS = {
+    dashboard: loadDashboard, reception: loadReception, doctor: loadDoctor, finance: loadFinance,
+    patients: loadPatients, rfid: loadRfidPage, reports: loadReports, settings: loadSettings,
+  };
 
   function applyRoleVisibility() {
     const allowed = new Set(allowedPages());
-    document.querySelectorAll('#nav button[data-page]').forEach((btn) => {
-      btn.classList.toggle('hidden', !allowed.has(btn.dataset.page));
-    });
-    document.querySelectorAll('#dash-quick button[data-go]').forEach((btn) => {
-      btn.classList.toggle('hidden', !allowed.has(btn.dataset.go));
-    });
+    document.querySelectorAll('#nav button[data-page]').forEach((b) => b.classList.toggle('hidden', !allowed.has(b.dataset.page)));
+    document.querySelectorAll('#dash-quick button[data-go]').forEach((b) => b.classList.toggle('hidden', !allowed.has(b.dataset.go)));
     const canNewPat = hasRole('ADMIN', 'RECEPTIONIST');
     $('rec-new-patient-btn').classList.toggle('hidden', !canNewPat);
     $('pat-new-btn').classList.toggle('hidden', !canNewPat);
@@ -170,43 +110,22 @@
 
   function showPage(id) {
     const allowed = allowedPages();
-    if (!allowed.includes(id)) id = allowed[0] || 'dashboard';
-    state.page = id;
-    document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('show', p.id === id));
-    document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.page === id));
-    $('crumb').textContent = TITLES[id] || id;
-    refreshCurrentPage();
+    state.page = allowed.includes(id) ? id : (allowed[0] || 'dashboard');
+    document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('show', p.id === state.page));
+    document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.page === state.page));
+    setText('crumb', TITLES[state.page] || state.page);
+    if (PAGE_LOADERS[state.page]) PAGE_LOADERS[state.page]();
   }
 
-  function refreshCurrentPage() {
-    const p = state.page;
-    if (p === 'dashboard') loadDashboard();
-    else if (p === 'reception') loadReception();
-    else if (p === 'doctor') loadDoctor();
-    else if (p === 'finance') loadFinance();
-    else if (p === 'patients') loadPatients();
-    else if (p === 'rfid') loadRfidPage();
-    else if (p === 'settings') loadSettings();
-  }
-
-  document.getElementById('nav').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-page]');
-    if (btn) showPage(btn.dataset.page);
-  });
-  document.querySelectorAll('[data-go]').forEach((btn) => {
-    btn.addEventListener('click', () => showPage(btn.dataset.go));
-  });
-  $('refresh-btn').addEventListener('click', () => {
-    refreshCurrentPage();
-    toast('تم تحديث البيانات');
-  });
+  $('nav').addEventListener('click', (e) => { const b = e.target.closest('[data-page]'); if (b) showPage(b.dataset.page); });
+  document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => showPage(b.dataset.go)));
+  $('refresh-btn').addEventListener('click', () => { if (PAGE_LOADERS[state.page]) PAGE_LOADERS[state.page](); toast('تم تحديث البيانات'); });
 
   // Login / Logout
   $('login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const errBox = $('login-error');
+    const errBox = $('login-error'), btn = $('login-submit');
     errBox.classList.add('hidden');
-    const btn = $('login-submit');
     btn.disabled = true;
     try {
       const data = await api('POST', '/api/login', {
@@ -225,64 +144,49 @@
     }
   });
 
-  async function signOut() {
+  function signOut(message = '', callApi = true) {
     const tok = state.token;
     stopDevicePolling();
     state.token = null;
     state.user = null;
-    if (tok) {
-      fetch('/api/logout', { method: 'POST', headers: { Authorization: `Bearer ${tok}` } }).catch(() => {});
-    }
+    if (callApi && tok) fetch('/api/logout', { method: 'POST', headers: { Authorization: `Bearer ${tok}` } }).catch(() => {});
     $('app-view').classList.add('hidden');
     $('login-view').classList.remove('hidden');
+    if (message) { setText('login-error', message); $('login-error').classList.remove('hidden'); }
   }
-
-  function forceSignOut(message) {
-    stopDevicePolling();
-    state.token = null;
-    state.user = null;
-    $('app-view').classList.add('hidden');
-    $('login-view').classList.remove('hidden');
-    if (message) {
-      $('login-error').textContent = message;
-      $('login-error').classList.remove('hidden');
-    }
-  }
-
-  $('logout-btn').addEventListener('click', signOut);
-  $('settings-logout-btn').addEventListener('click', signOut);
+  $('logout-btn').addEventListener('click', () => signOut());
+  $('settings-logout-btn').addEventListener('click', () => signOut());
 
   function enterApp() {
     $('login-view').classList.add('hidden');
     $('app-view').classList.remove('hidden');
     const name = state.user.fullName || state.user.username;
-    $('user-fullname').textContent = name;
-    $('user-role-label').textContent = ROLE_LABELS[state.user.role] || state.user.role;
-    $('user-avatar').textContent = initialChar(name);
-    const hour = new Date().getHours();
-    const greet = hour < 12 ? 'صباح الخير' : 'مساء الخير';
-    $('dash-greeting').textContent = `${greet}، ${name.split(' ')[0]}`;
-    $('dash-date-btn').textContent = new Date().toLocaleDateString('ar-EG', {
-      weekday: 'long', day: 'numeric', month: 'long',
-    });
+    setText('user-fullname', name);
+    setText('user-role-label', ROLE_LABELS[state.user.role] || state.user.role);
+    setText('user-avatar', initialChar(name));
+    setText('dash-greeting', `${new Date().getHours() < 12 ? 'صباح الخير' : 'مساء الخير'}، ${name.split(' ')[0]}`);
+    setText('dash-date-btn', new Date().toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' }));
     applyRoleVisibility();
     showPage('dashboard');
     startDevicePolling();
   }
 
-  // Device / ESP32 background polling
+  // ESP32 / RFID Polling
+  function setPollingRate(ms) {
+    if (state.pollTimer && state.pollMs === ms) return;
+    if (state.pollTimer) clearInterval(state.pollTimer);
+    state.pollMs = ms;
+    state.pollTimer = setInterval(pollDeviceState, ms);
+  }
   function startDevicePolling() {
     stopDevicePolling();
     pollDeviceState();
-    state.pollTimer = setInterval(pollDeviceState, 1200);
+    setPollingRate(1200);
   }
-
   function stopDevicePolling() {
-    if (state.pollTimer) {
-      clearInterval(state.pollTimer);
-      state.pollTimer = null;
-    }
+    if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
     state.polling = false;
+    state.hrActive = false;
   }
 
   async function pollDeviceState() {
@@ -290,52 +194,108 @@
     state.polling = true;
     try {
       const s = await api('GET', '/api/device/state', null, { silent: true });
-      state.device = s || { connected: false, status: 'DISCONNECTED' };
-      updateDeviceIndicators(state.device);
+      updateDeviceIndicators(s || { connected: false, status: 'DISCONNECTED' });
       if (s && (s.rfidSeq || 0) > state.rfidSeq) {
         state.rfidSeq = s.rfidSeq;
         if (s.lastRfid) onLiveCardScanned(s.lastRfid);
       }
+      if (s && s.hrSession) {
+        updateHeartRateSession(s.hrSession);
+      }
       if (s && (s.heartRateSeq || 0) > state.hrSeq) {
         state.hrSeq = s.heartRateSeq;
-        if (s.lastHeartRate !== null && s.lastHeartRate !== undefined) {
+        const sess = s.hrSession;
+        if (s.lastHeartRate != null && (!sess || (!sess.active && !sess.finished))) {
           state.lastBpm = s.lastHeartRate;
-          $('rfid-hr-value').textContent = `${fmtNum(state.lastBpm)} BPM`;
+          setText('rfid-hr-value', `${fmtNum(state.lastBpm)} BPM`);
         }
       }
-    } catch {
-      // Ignore silent poll errors
-    } finally {
-      state.polling = false;
+    } catch { /* silent poll */ } finally { state.polling = false; }
+  }
+
+  function updateHeartRateSession(hr) {
+    const active = Boolean(hr && hr.active);
+    state.hrActive = active;
+    if (state.token) setPollingRate(active ? 500 : 1200);
+    const badge = $('rfid-hr-badge'), prog = $('rfid-hr-progress'), bar = $('rfid-hr-bar');
+    const startBtn = $('rfid-start-hr-btn'), saveBtn = $('rfid-save-hr-btn');
+    const pct = hr.durationSec ? Math.min(100, Math.round((hr.elapsedMs / (hr.durationSec * 1000)) * 100)) : 0;
+
+    if (hr.phase === 'WARMUP') {
+      const warmLeft = Math.max(1, (hr.warmupSec || 3) - Math.floor((hr.elapsedMs || 0) / 1000));
+      badge.className = 'pill p-amber'; badge.textContent = `استقرار (${fmtNum(warmLeft)} ث)`;
+      setText('rfid-hr-value', '... BPM');
+      setText('rfid-hr-meta', `ثبّت إصبعك بدون حركة — التجميع يبدأ خلال ${fmtNum(warmLeft)} ث (متبقي ${fmtNum(hr.remainingSec)} ث)`);
+      prog.classList.remove('hidden'); bar.className = 'hr-bar is-warmup'; bar.style.width = `${pct}%`;
+      startBtn.className = 'danger btn-sm'; startBtn.textContent = 'إلغاء القياس';
+      saveBtn.disabled = true;
+    } else if (hr.phase === 'MEASURING') {
+      badge.className = 'pill p-blue'; badge.textContent = `متبقي ${fmtNum(hr.remainingSec)} ث`;
+      setText('rfid-hr-value', hr.averageBpm != null ? `${fmtNum(hr.averageBpm)} BPM` : '... BPM');
+      setText('rfid-hr-meta', `جارٍ تصفية وحساب المتوسط • ${fmtNum(hr.sampleCount)} قراءة صالحة`);
+      prog.classList.remove('hidden'); bar.className = 'hr-bar'; bar.style.width = `${pct}%`;
+      startBtn.className = 'danger btn-sm'; startBtn.textContent = 'إلغاء القياس';
+      saveBtn.disabled = true;
+    } else if (hr.phase === 'DONE') {
+      prog.classList.remove('hidden'); bar.style.width = '100%';
+      startBtn.className = 'primary btn-sm'; startBtn.textContent = 'إعادة القياس (15 ثانية)';
+      if (hr.averageBpm != null) {
+        state.lastBpm = hr.averageBpm;
+        badge.className = 'pill p-green'; badge.textContent = 'اكتمل القياس';
+        bar.className = 'hr-bar is-done';
+        setText('rfid-hr-value', `${fmtNum(hr.averageBpm)} BPM`);
+        setText('rfid-hr-meta', `المتوسط المُصفّى من ${fmtNum(hr.sampleCount)} قراءة صالحة (بعد استبعاد الشواذ)`);
+        saveBtn.disabled = false;
+        if (hr.id && hr.id !== state.hrLastDoneId) {
+          state.hrLastDoneId = hr.id;
+          toast(`اكتمل القياس: متوسط النبض ${fmtNum(hr.averageBpm)} BPM`);
+        }
+      } else {
+        badge.className = 'pill p-red'; badge.textContent = 'قراءات غير كافية';
+        bar.className = 'hr-bar is-warmup';
+        setText('rfid-hr-value', '— BPM');
+        setText('rfid-hr-meta', `القراءات الصالحة (${fmtNum(hr.sampleCount)}/${fmtNum(hr.minSamples || 3)}) غير كافية — ثبّت الإصبع وأعد القياس`);
+        saveBtn.disabled = true;
+        if (hr.id && hr.id !== state.hrLastDoneId) {
+          state.hrLastDoneId = hr.id;
+          toast('لم تُلتقط قراءات مستقرة كافية. ثبّت الإصبع وأعد القياس.', true);
+        }
+      }
+    } else {
+      badge.className = 'pill p-blue'; badge.textContent = 'جاهز';
+      setText('rfid-hr-value', state.lastBpm != null ? `${fmtNum(state.lastBpm)} BPM` : '— BPM');
+      setText('rfid-hr-meta', 'ضع الإصبع 15 ثانية (3 ث استقرار + 12 ث قياس)');
+      prog.classList.add('hidden'); bar.className = 'hr-bar'; bar.style.width = '0%';
+      startBtn.className = 'primary btn-sm'; startBtn.textContent = 'بدء قياس (15 ثانية)';
+      saveBtn.disabled = false;
     }
   }
 
   function updateDeviceIndicators(dev) {
     const ok = Boolean(dev && dev.connected);
     const portLabel = ok ? (dev.port || 'ESP32') : 'غير متصل';
-    const statusText = (dev && dev.status) || '';
-    const key = `${ok}|${portLabel}|${statusText}`;
+    const key = `${ok}|${portLabel}|${(dev && dev.status) || ''}`;
     if (key === state.lastDevKey) return;
     state.lastDevKey = key;
-    $('dash-rfid-port').textContent = ok ? portLabel : 'الجهاز';
-    $('dash-rfid-title').textContent = ok ? 'متصل' : 'غير متصل';
-    $('dash-rfid-sub').textContent = ok ? 'جاهز لقراءة البطاقة' : 'افتح صفحة قارئ RFID للاتصال';
+    setText('dash-rfid-port', ok ? portLabel : 'الجهاز');
+    setText('dash-rfid-title', ok ? 'متصل' : 'غير متصل');
+    setText('dash-rfid-sub', ok ? 'جاهز لقراءة البطاقة' : 'افتح صفحة قارئ RFID للاتصال');
     $('dash-rfid-badge').className = `connected ${ok ? '' : 'is-off'}`;
     $('dash-rfid-dot').className = `dot ${ok ? '' : 'offline'}`;
-    $('dash-rfid-badge-text').textContent = ok ? 'يعمل بصورة طبيعية' : (dev.status || 'بانتظار الاتصال');
+    setText('dash-rfid-badge-text', ok ? 'يعمل بصورة طبيعية' : 'بانتظار الاتصال');
 
-    $('rfid-card-title').textContent = ok ? 'القارئ جاهز' : 'القارئ غير متصل';
-    $('rfid-card-sub').textContent = ok ? 'قرّب البطاقة لعرض بيانات المريض' : 'اختر المنفذ واضغط اتصال ثم قرّب البطاقة';
+    setText('rfid-card-title', ok ? 'القارئ جاهز' : 'القارئ غير متصل');
+    setText('rfid-card-sub', ok ? 'قرّب البطاقة لعرض بيانات المريض' : 'اختر المنفذ واضغط اتصال ثم قرّب البطاقة');
     $('rfid-status-pill').className = `connected ${ok ? '' : 'is-off'}`;
     $('rfid-status-dot').className = `dot ${ok ? '' : 'offline'}`;
-    $('rfid-status-text').textContent = ok ? `متصل (${portLabel}) • ${dev.status || ''}` : 'غير متصل';
+    setText('rfid-status-text', ok ? `متصل (${portLabel})` : 'غير متصل');
   }
 
   async function onLiveCardScanned(uid) {
     $('rfid-manual-input').value = uid;
-    const modalRfidInput = $('pf-rfid');
-    if (modalRfidInput && !$('modal-backdrop').classList.contains('hidden')) {
-      modalRfidInput.value = uid;
+    const modalRfid = $('pf-rfid');
+    if (modalRfid && !$('modal-backdrop').classList.contains('hidden')) {
+      modalRfid.value = uid;
       toast(`تم تعبئة رمز البطاقة ${uid}`);
       return;
     }
@@ -344,31 +304,23 @@
       await receptionLookup(uid, true);
     } else {
       await rfidLookup(uid, true);
-      if (state.page !== 'rfid') {
-        toast(`تم مسح البطاقة ${uid}`);
-      }
+      if (state.page !== 'rfid') toast(`تم مسح البطاقة ${uid}`);
     }
   }
 
   // 1. Dashboard
   async function loadDashboard() {
     try {
-      const d = await api('GET', '/api/dashboard');
-      $('stat-patients').textContent = fmtNum(d.patients);
-      $('stat-doctors').textContent = fmtNum(d.doctorsCount);
-      $('stat-waiting').textContent = fmtNum(d.waitingCount);
-      $('stat-waiting-sub').textContent = `${fmtNum(d.urgentWaitingCount)} حالات أولوية`;
-      if (d.revenueToday !== undefined) {
-        $('stat-fourth-label').textContent = 'إيرادات اليوم';
-        $('stat-revenue').textContent = fmtNum(d.revenueToday);
-        $('stat-fourth-sub').textContent = 'دينار عراقي';
-      } else {
-        $('stat-fourth-label').textContent = 'مواعيد اليوم';
-        $('stat-revenue').textContent = fmtNum(d.appointmentsToday);
-        $('stat-fourth-sub').textContent = 'زيارة مسجلة اليوم';
-      }
+      const [d, q] = await Promise.all([api('GET', '/api/dashboard'), api('GET', '/api/queue/today')]);
+      setText('stat-patients', fmtNum(d.patients));
+      setText('stat-doctors', fmtNum(d.doctorsCount));
+      setText('stat-waiting', fmtNum(d.waitingCount));
+      setText('stat-waiting-sub', `${fmtNum(d.urgentWaitingCount)} حالات أولوية`);
+      const hasRev = d.revenueToday !== undefined;
+      setText('stat-fourth-label', hasRev ? 'إيرادات اليوم' : 'مواعيد اليوم');
+      setText('stat-revenue', fmtNum(hasRev ? d.revenueToday : d.appointmentsToday));
+      setText('stat-fourth-sub', hasRev ? 'دينار عراقي' : 'زيارة مسجلة اليوم');
       $('dash-view-all-btn').dataset.go = hasRole('DOCTOR') ? 'doctor' : 'reception';
-      const q = await api('GET', '/api/queue/today');
       $('dash-queue-body').innerHTML = q.length
         ? q.slice(0, 6).map((a) => {
             const pr = PRIORITY_META[a.priority] || PRIORITY_META.NORMAL;
@@ -380,18 +332,14 @@
             </tr>`;
           }).join('')
         : '<tr><td colspan="4" class="empty-note">لا يوجد مراجعون في طابور اليوم.</td></tr>';
-    } catch {
-      // handled in api()
-    }
+    } catch { /* handled */ }
   }
 
   // 2. Reception
   async function loadReception() {
     try {
       const [doctors, patients, queue] = await Promise.all([
-        api('GET', '/api/doctors'),
-        api('GET', '/api/patients'),
-        api('GET', '/api/queue/today'),
+        api('GET', '/api/doctors'), api('GET', '/api/patients'), api('GET', '/api/queue/today'),
       ]);
       state.doctors = doctors;
       state.patientsCache = patients;
@@ -399,88 +347,63 @@
       $('rec-doctor-select').innerHTML = doctors.length
         ? doctors.map((d) => `<option value="${d.id}">${esc(d.name)}${d.specialty ? ' — ' + esc(d.specialty) : ''}</option>`).join('')
         : '<option value="">لا يوجد أطباء</option>';
-      if (prevDoc && doctors.some((d) => String(d.id) === prevDoc)) {
-        $('rec-doctor-select').value = prevDoc;
-      }
+      if (prevDoc && doctors.some((d) => String(d.id) === prevDoc)) $('rec-doctor-select').value = prevDoc;
       $('rec-patient-select').innerHTML = '<option value="">— اختر مريضاً —</option>' +
         patients.map((p) => `<option value="${p.id}">${esc(p.fullName)} (#${p.id})${p.rfidUid ? ' • ' + esc(p.rfidUid) : ''}</option>`).join('');
-      if (state.recPatient) {
-        $('rec-patient-select').value = String(state.recPatient.id);
-      }
+      if (state.recPatient) $('rec-patient-select').value = String(state.recPatient.id);
       updateReceptionVisitCard();
       renderReceptionQueue(queue);
-    } catch {
-      // handled
-    }
+    } catch { /* handled */ }
   }
 
   function setReceptionPatient(p) {
     state.recPatient = p;
-    $('rec-p-name').textContent = p ? p.fullName : '—';
-    $('rec-p-id').textContent = p ? `#${p.id}` : '—';
-    $('rec-p-phone').textContent = p && p.phone ? p.phone : '—';
-    const g = p && p.gender ? (p.gender === 'Male' ? 'ذكر' : p.gender === 'Female' ? 'أنثى' : p.gender) : '';
-    const ageText = p && p.age !== null && p.age !== undefined ? `${p.age} سنة` : '';
-    $('rec-p-age').textContent = [ageText, g].filter(Boolean).join(' / ') || '—';
+    setText('rec-p-name', p ? p.fullName : '—');
+    setText('rec-p-id', p ? `#${p.id}` : '—');
+    setText('rec-p-phone', (p && p.phone) || '—');
+    const ageText = p && p.age != null ? `${p.age} سنة` : '';
+    setText('rec-p-age', [ageText, p ? fmtGender(p.gender) : ''].filter(Boolean).join(' / ') || '—');
+    $('rec-v-status').innerHTML = '<span class="pill p-blue">بانتظار التسجيل</span>';
     if (p) {
       $('rec-patient-select').value = String(p.id);
-      $('rec-scan-title').textContent = p.fullName;
-      $('rec-scan-sub').textContent = `ملف #${p.id}${p.rfidUid ? ' • RFID: ' + p.rfidUid : ''}`;
+      setText('rec-scan-title', p.fullName);
+      setText('rec-scan-sub', `ملف #${p.id}${p.rfidUid ? ' • RFID: ' + p.rfidUid : ''}`);
     } else {
-      $('rec-scan-title').textContent = 'امسح بطاقة RFID';
-      $('rec-scan-sub').textContent = 'ضع البطاقة قرب القارئ أو أدخل رمز البطاقة / رقم الملف';
+      setText('rec-scan-title', 'امسح بطاقة RFID');
+      setText('rec-scan-sub', 'ضع البطاقة قرب القارئ أو أدخل رمز البطاقة / رقم الملف');
     }
     updateReceptionVisitCard();
   }
 
   function updateReceptionVisitCard() {
-    const docId = Number($('rec-doctor-select').value);
-    const doc = state.doctors.find((d) => d.id === docId);
-    $('rec-v-time').textContent = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-    $('rec-v-doctor').textContent = doc ? doc.name : '—';
-    $('rec-v-spec').textContent = (doc && doc.specialty) || 'العيادة العامة';
+    const doc = state.doctors.find((d) => d.id === Number($('rec-doctor-select').value));
+    setText('rec-v-time', new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }));
+    setText('rec-v-doctor', doc ? doc.name : '—');
+    setText('rec-v-spec', (doc && doc.specialty) || 'العيادة العامة');
   }
 
   async function receptionLookup(raw, silent = false) {
     const q = (raw || $('rec-lookup-input').value).trim();
     if (!q) return;
-    try {
-      const p = await api('GET', `/api/rfid/${encodeURIComponent(q)}`, null, { silent: true });
-      setReceptionPatient(p);
-      return;
-    } catch {
-      // fallback to ID or search query
-    }
+    try { setReceptionPatient(await api('GET', `/api/rfid/${encodeURIComponent(q)}`, null, { silent: true })); return; } catch {}
     if (/^\d+$/.test(q)) {
-      try {
-        const p = await api('GET', `/api/patients/${q}`, null, { silent: true });
-        setReceptionPatient(p);
-        return;
-      } catch {
-        // fallback to search
-      }
+      try { setReceptionPatient(await api('GET', `/api/patients/${q}`, null, { silent: true })); return; } catch {}
     }
     try {
       const list = await api('GET', `/api/patients?q=${encodeURIComponent(q)}`, null, { silent });
-      if (list && list.length) {
-        setReceptionPatient(list[0]);
-      } else {
-        setReceptionPatient(null);
-        if (!silent) toast('لم يتم العثور على مريض مطابق.', true);
-      }
-    } catch {
-      // handled
-    }
+      setReceptionPatient(list && list.length ? list[0] : null);
+      if ((!list || !list.length) && !silent) toast('لم يتم العثور على مريض مطابق.', true);
+    } catch { /* handled */ }
   }
 
   function renderReceptionQueue(queue) {
-    $('rec-queue-count').textContent = `${fmtNum(queue.length)} مراجعين`;
+    setText('rec-queue-count', `${fmtNum(queue.length)} مراجعين`);
     $('rec-queue-body').innerHTML = queue.length
       ? queue.map((a) => {
           const pr = PRIORITY_META[a.priority] || PRIORITY_META.NORMAL;
           const st = APPT_STATUS[a.status] || APPT_STATUS.WAITING;
           return `<tr>
-            <td><div class="patient"><span class="initial">${esc(initialChar(a.patientName))}</span><div>${esc(a.patientName)}<div style="font-size:9px;color:var(--muted);font-weight:400">${esc(a.doctorName)}</div></div></div></td>
+            <td><div class="patient"><span class="initial">${esc(initialChar(a.patientName))}</span><div>${esc(a.patientName)}<div class="sub-line">${esc(a.doctorName)}</div></div></div></td>
             <td><span class="pill ${pr.cls}">${esc(pr.label)}</span></td>
             <td><span class="pill ${st.cls}">${esc(st.label)}</span></td>
             <td><button type="button" class="danger btn-sm" data-cancel-appt="${a.id}">إلغاء</button></td>
@@ -490,14 +413,8 @@
   }
 
   $('rec-lookup-btn').addEventListener('click', () => receptionLookup());
-  $('rec-lookup-input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); receptionLookup(); }
-  });
-  $('rec-patient-select').addEventListener('change', () => {
-    const id = Number($('rec-patient-select').value);
-    const p = state.patientsCache.find((x) => x.id === id) || null;
-    setReceptionPatient(p);
-  });
+  $('rec-lookup-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); receptionLookup(); } });
+  $('rec-patient-select').addEventListener('change', () => setReceptionPatient(state.patientsCache.find((x) => x.id === Number($('rec-patient-select').value)) || null));
   $('rec-doctor-select').addEventListener('change', updateReceptionVisitCard);
 
   $('rec-checkin-btn').addEventListener('click', async () => {
@@ -506,45 +423,33 @@
     if (!doctorId) { toast('اختر الطبيب المحوّل إليه.', true); return; }
     try {
       const created = await api('POST', '/api/appointments', {
-        patientId: state.recPatient.id,
-        doctorId,
+        patientId: state.recPatient.id, doctorId,
         priority: $('rec-priority-select').value,
-        reason: $('rec-notes-input').value.trim(),
-        checkIn: true,
+        reason: $('rec-notes-input').value.trim(), checkIn: true,
       });
       $('rec-notes-input').value = '';
       $('rec-v-status').innerHTML = '<span class="pill p-green">مسجل في الطابور</span>';
       toast(`تم تسجيل وصول ${created.patientName}`);
-      const queue = await api('GET', '/api/queue/today');
-      renderReceptionQueue(queue);
-    } catch {
-      // handled
-    }
+      renderReceptionQueue(await api('GET', '/api/queue/today'));
+    } catch { /* handled */ }
   });
 
   $('rec-call-next-btn').addEventListener('click', async () => {
     try {
       const next = await api('POST', '/api/queue/next');
-      if (next) toast(`استدعاء المراجع: ${next.patientName} • ${next.doctorName}`);
-      else toast('لا يوجد مراجعون بانتظار الدخول.');
-      const queue = await api('GET', '/api/queue/today');
-      renderReceptionQueue(queue);
-    } catch {
-      // handled
-    }
+      toast(next ? `استدعاء المراجع: ${next.patientName} • ${next.doctorName}` : 'لا يوجد مراجعون بانتظار الدخول.');
+      renderReceptionQueue(await api('GET', '/api/queue/today'));
+    } catch { /* handled */ }
   });
 
   $('rec-queue-body').addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-cancel-appt]');
     if (!btn) return;
-    const id = btn.dataset.cancelAppt;
     try {
-      await api('POST', `/api/appointments/${id}/cancel`);
+      await api('POST', `/api/appointments/${btn.dataset.cancelAppt}/cancel`);
       toast('تم إلغاء الموعد');
       renderReceptionQueue(await api('GET', '/api/queue/today'));
-    } catch {
-      // handled
-    }
+    } catch { /* handled */ }
   });
 
   $('rec-new-patient-btn').addEventListener('click', () => openPatientModal(null, (created) => {
@@ -555,35 +460,17 @@
   // 3. Doctor
   async function loadDoctor() {
     try {
-      const [queue, todayAppts] = await Promise.all([
-        api('GET', '/api/queue/today'),
-        api('GET', '/api/appointments?date=today'),
-      ]);
+      const [queue, todayAppts] = await Promise.all([api('GET', '/api/queue/today'), api('GET', '/api/appointments?date=today')]);
       const seen = new Set();
-      const merged = [];
-      for (const a of [...queue, ...todayAppts]) {
-        if (!seen.has(a.id) && a.status !== 'CANCELLED') {
-          seen.add(a.id);
-          merged.push(a);
-        }
-      }
-      state.docAppts = merged;
+      state.docAppts = [...queue, ...todayAppts].filter((a) => a.status !== 'CANCELLED' && !seen.has(a.id) && seen.add(a.id));
       renderDoctorQueue();
-      if (state.docSelectedAppt) {
-        const updated = merged.find((x) => x.id === state.docSelectedAppt.id);
-        selectDoctorAppointment(updated || merged[0] || null);
-      } else if (merged.length) {
-        selectDoctorAppointment(merged[0]);
-      } else {
-        selectDoctorAppointment(null);
-      }
-    } catch {
-      // handled
-    }
+      const target = (state.docSelectedAppt && state.docAppts.find((x) => x.id === state.docSelectedAppt.id)) || state.docAppts[0] || null;
+      selectDoctorAppointment(target);
+    } catch { /* handled */ }
   }
 
   function renderDoctorQueue() {
-    $('doc-queue-count').textContent = `${fmtNum(state.docAppts.length)} مراجعين`;
+    setText('doc-queue-count', `${fmtNum(state.docAppts.length)} مراجعين`);
     $('doc-queue-body').innerHTML = state.docAppts.length
       ? state.docAppts.map((a) => {
           const pr = PRIORITY_META[a.priority] || PRIORITY_META.NORMAL;
@@ -591,7 +478,7 @@
           const sel = state.docSelectedAppt && state.docSelectedAppt.id === a.id ? 'selected' : '';
           const docSub = hasRole('ADMIN') && a.doctorName ? ` • ${esc(a.doctorName)}` : '';
           return `<tr class="clickable ${sel}" data-doc-appt="${a.id}">
-            <td><div class="patient"><span class="initial">${esc(initialChar(a.patientName))}</span><div>${esc(a.patientName)}<div style="font-size:9px;color:var(--muted);font-weight:400">${esc(st.label)}${docSub}</div></div></div></td>
+            <td><div class="patient"><span class="initial">${esc(initialChar(a.patientName))}</span><div>${esc(a.patientName)}<div class="sub-line">${esc(st.label)}${docSub}</div></div></div></td>
             <td><span class="pill ${pr.cls}">${esc(pr.label)}</span></td>
           </tr>`;
         }).join('')
@@ -601,73 +488,61 @@
   async function selectDoctorAppointment(appt) {
     state.docSelectedAppt = appt;
     renderDoctorQueue();
+    const done = Boolean(appt && appt.status === 'COMPLETED');
+    $('doc-diagnosis').disabled = !appt || done;
+    $('doc-rx-notes').disabled = !appt || done;
+    $('doc-complete-btn').disabled = !appt || done;
+    $('doc-complete-btn').textContent = done ? 'تم إكمال هذه المعاينة' : 'حفظ المعاينة وإكمالها';
     if (!appt) {
-      $('doc-appt-badge').textContent = '—';
-      $('doc-p-name').textContent = '—';
-      $('doc-p-age').textContent = '—';
-      $('doc-p-phone').textContent = '—';
-      $('doc-p-blood').textContent = '—';
+      ['doc-appt-badge', 'doc-p-name', 'doc-p-age', 'doc-p-phone', 'doc-p-blood'].forEach((id) => setText(id, '—'));
       $('doc-diagnosis').value = '';
       $('doc-rx-notes').value = '';
       return;
     }
-    $('doc-appt-badge').textContent = `موعد #${appt.id}`;
-    $('doc-p-name').textContent = appt.patientName || '—';
+    setText('doc-appt-badge', `موعد #${appt.id}`);
+    setText('doc-p-name', appt.patientName || '—');
     $('doc-diagnosis').value = appt.diagnosis || '';
     $('doc-rx-notes').value = appt.treatmentNotes || '';
     try {
       const p = await api('GET', `/api/patients/${appt.patientId}`, null, { silent: true });
-      $('doc-p-age').textContent = p.age !== null && p.age !== undefined ? `${p.age} سنة` : '—';
-      $('doc-p-phone').textContent = p.phone || '—';
-      $('doc-p-blood').textContent = p.bloodType || '—';
+      setText('doc-p-age', p.age != null ? `${p.age} سنة` : '—');
+      setText('doc-p-phone', p.phone || '—');
+      setText('doc-p-blood', p.bloodType || '—');
     } catch {
-      $('doc-p-age').textContent = '—';
-      $('doc-p-phone').textContent = '—';
-      $('doc-p-blood').textContent = '—';
+      ['doc-p-age', 'doc-p-phone', 'doc-p-blood'].forEach((id) => setText(id, '—'));
     }
   }
 
   $('doc-refresh-btn').addEventListener('click', loadDoctor);
   $('doc-queue-body').addEventListener('click', (e) => {
     const tr = e.target.closest('[data-doc-appt]');
-    if (!tr) return;
-    const id = Number(tr.dataset.docAppt);
-    const appt = state.docAppts.find((x) => x.id === id);
+    const appt = tr && state.docAppts.find((x) => x.id === Number(tr.dataset.docAppt));
     if (appt) selectDoctorAppointment(appt);
   });
-
   $('doc-complete-btn').addEventListener('click', async () => {
     if (!state.docSelectedAppt) { toast('اختر مراجعاً من الطابور أولاً.', true); return; }
     const diagnosis = $('doc-diagnosis').value.trim();
     if (!diagnosis) { toast('اكتب التشخيص الطبي أولاً.', true); return; }
     try {
       await api('POST', `/api/appointments/${state.docSelectedAppt.id}/complete`, {
-        diagnosis,
-        treatmentNotes: $('doc-rx-notes').value.trim(),
+        diagnosis, treatmentNotes: $('doc-rx-notes').value.trim(),
       });
       toast('تم حفظ المعاينة وإصدار فاتورة الاستشارة.');
       loadDoctor();
-    } catch {
-      // handled
-    }
+    } catch { /* handled */ }
   });
 
   // 4. Finance
   async function loadFinance() {
     try {
-      const filter = $('fin-filter-select').value;
-      const invPath = filter === 'unpaid' ? '/api/invoices?status=unpaid' : '/api/invoices';
-      const [summary, invoices] = await Promise.all([
-        api('GET', '/api/reports/summary'),
-        api('GET', invPath),
-      ]);
-      $('fin-rev-today').textContent = fmtNum(summary.revenueToday);
-      $('fin-unpaid').textContent = fmtNum(summary.unpaidInvoices);
-      $('fin-paid').textContent = fmtNum(summary.paidInvoices);
+      const invPath = $('fin-filter-select').value === 'unpaid' ? '/api/invoices?status=unpaid' : '/api/invoices';
+      const [summary, invoices] = await Promise.all([api('GET', '/api/reports/summary'), api('GET', invPath)]);
+      setText('fin-rev-today', fmtNum(summary.revenueToday));
+      setText('fin-unpaid', fmtNum(summary.unpaidInvoices));
+      setText('fin-paid', fmtNum(summary.paidInvoices));
       renderBarChart('fin-weekly-chart', summary.weeklyRevenue || [], 'amount');
-      renderBarChart('fin-appts-chart', summary.weeklyAppointments || [], 'count');
       renderFinancePie(summary.paidInvoices, summary.unpaidInvoices);
-      $('fin-inv-count').textContent = fmtNum(invoices.length);
+      setText('fin-inv-count', fmtNum(invoices.length));
       $('fin-inv-body').innerHTML = invoices.length
         ? invoices.map((inv) => {
             const paid = inv.status === 'PAID';
@@ -682,62 +557,41 @@
             </tr>`;
           }).join('')
         : '<tr><td colspan="7" class="empty-note">لا توجد فواتير مسجلة.</td></tr>';
-    } catch {
-      // handled
-    }
+    } catch { /* handled */ }
   }
 
   function renderBarChart(containerId, rows, valueKey) {
-    const el = $(containerId);
     const maxVal = Math.max(1, ...rows.map((r) => Number(r[valueKey] || 0)));
-    el.innerHTML = rows.map((r) => {
+    $(containerId).innerHTML = rows.map((r) => {
       const val = Number(r[valueKey] || 0);
       const pct = val > 0 ? Math.max(8, Math.round((val / maxVal) * 100)) : 4;
-      const d = new Date(`${r.date}T00:00:00`);
-      const label = Number.isNaN(d.getTime()) ? r.date : d.toLocaleDateString('ar-EG', { weekday: 'short' });
+      let label = r.label || r.date || '';
+      if (!r.label && r.date) {
+        const d = new Date(`${r.date}T00:00:00`);
+        if (!Number.isNaN(d.getTime())) label = d.toLocaleDateString('ar-EG', { weekday: 'short' });
+      }
       return `<div class="bar" style="height:${pct}%"><em>${val > 0 ? fmtNum(val) : ''}</em><span>${esc(label)}</span></div>`;
     }).join('');
   }
 
   function renderFinancePie(paidAmount, unpaidAmount) {
-    const paid = Number(paidAmount || 0);
-    const unpaid = Number(unpaidAmount || 0);
-    const total = paid + unpaid;
-    const pie = $('fin-pie');
-    const legend = $('fin-legend');
-    const totalEl = $('fin-pie-total');
-    if (totalEl) totalEl.textContent = fmtNum(total);
+    const paid = Number(paidAmount || 0), unpaid = Number(unpaidAmount || 0), total = paid + unpaid;
+    setText('fin-pie-total', fmtNum(total));
     const pPaid = total > 0 ? Math.round((paid / total) * 100) : 0;
     const pUnpaid = total > 0 ? Math.max(0, 100 - pPaid) : 0;
-    pie.style.background = total > 0
-      ? `conic-gradient(#168393 0 ${pPaid}%, #e7a747 ${pPaid}% 100%)`
-      : '#e8eff3';
-    legend.innerHTML = `
-      <div class="legend-item">
-        <span class="legend-label"><i class="legend-dot" style="background:#168393"></i>المدفوعة</span>
-        <div class="legend-meta"><b>${fmtNum(pPaid)}٪</b><small>${fmtNum(paid)} د.ع</small></div>
-      </div>
-      <div class="legend-item">
-        <span class="legend-label"><i class="legend-dot" style="background:#e7a747"></i>غير المدفوعة</span>
-        <div class="legend-meta"><b>${fmtNum(pUnpaid)}٪</b><small>${fmtNum(unpaid)} د.ع</small></div>
-      </div>
+    $('fin-pie').style.background = total > 0 ? `conic-gradient(#168393 0 ${pPaid}%, #e7a747 ${pPaid}% 100%)` : '#e8eff3';
+    $('fin-legend').innerHTML = `
+      <div class="legend-item"><span class="legend-label"><i class="legend-dot" style="background:#168393"></i>المدفوعة</span><div class="legend-meta"><b>${fmtNum(pPaid)}٪</b><small>${fmtNum(paid)} د.ع</small></div></div>
+      <div class="legend-item"><span class="legend-label"><i class="legend-dot" style="background:#e7a747"></i>غير المدفوعة</span><div class="legend-meta"><b>${fmtNum(pUnpaid)}٪</b><small>${fmtNum(unpaid)} د.ع</small></div></div>
     `;
   }
 
   $('fin-filter-select').addEventListener('change', loadFinance);
-
   $('fin-inv-body').addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-pay-inv]');
     if (!btn) return;
-    try {
-      await api('POST', `/api/invoices/${btn.dataset.payInv}/paid`);
-      toast('تم تسجيل دفع الفاتورة');
-      loadFinance();
-    } catch {
-      // handled
-    }
+    try { await api('POST', `/api/invoices/${btn.dataset.payInv}/paid`); toast('تم تسجيل دفع الفاتورة'); loadFinance(); } catch {}
   });
-
   $('fin-new-invoice-btn').addEventListener('click', async () => {
     try {
       const patients = state.patientsCache.length ? state.patientsCache : await api('GET', '/api/patients');
@@ -759,31 +613,24 @@
               amount: $('if-amount').value.trim(),
               description: $('if-desc').value.trim(),
             });
-            closeModal();
-            toast('تم إنشاء الفاتورة');
-            loadFinance();
-          } catch {
-            // handled
-          }
+            closeModal(); toast('تم إنشاء الفاتورة'); loadFinance();
+          } catch {}
         });
       });
-    } catch {
-      // handled
-    }
+    } catch {}
   });
 
   // 5. Patients
   async function loadPatients() {
-    const q = $('pat-search-input').value.trim();
     try {
-      const list = await api('GET', `/api/patients?q=${encodeURIComponent(q)}`);
+      const list = await api('GET', `/api/patients?q=${encodeURIComponent($('pat-search-input').value.trim())}`);
       state.patientsCache = list;
-      $('pat-count').textContent = fmtNum(list.length);
+      setText('pat-count', fmtNum(list.length));
       $('pat-body').innerHTML = list.length
         ? list.map((p) => `<tr>
             <td>#${p.id}</td>
             <td><div class="patient"><span class="initial">${esc(initialChar(p.fullName))}</span>${esc(p.fullName)}</div></td>
-            <td>${p.age !== null && p.age !== undefined ? fmtNum(p.age) : '—'}</td>
+            <td>${p.age != null ? fmtNum(p.age) : '—'}</td>
             <td>${esc(p.phone)}</td>
             <td>${esc(p.bloodType)}</td>
             <td>${esc(p.rfidUid)}</td>
@@ -794,28 +641,19 @@
             </td>
           </tr>`).join('')
         : '<tr><td colspan="7" class="empty-note">لا توجد سجلات مرضى مطابقة.</td></tr>';
-    } catch {
-      // handled
-    }
+    } catch {}
   }
 
   async function openPatientModal(p, onSaved) {
     const isEdit = Boolean(p && p.id);
-    let doctors = state.doctors;
     if (!isEdit) {
-      try {
-        doctors = await api('GET', '/api/doctors', null, { silent: true });
-        state.doctors = doctors;
-      } catch {
-        doctors = state.doctors || [];
-      }
+      try { state.doctors = await api('GET', '/api/doctors', null, { silent: true }); } catch {}
     }
     const doctorSection = isEdit ? '' : `
-        <div class="details">
-          <div class="field"><label>تحويل مباشر إلى طبيب (اختياري)</label><select id="pf-doctor"><option value="">— تسجيل الملف فقط دون تحويل —</option>${(doctors || []).map((d) => `<option value="${d.id}">${esc(d.name)}${d.specialty ? ' — ' + esc(d.specialty) : ''}</option>`).join('')}</select></div>
-          <div class="field"><label>مستوى الأولوية</label><select id="pf-priority"><option value="NORMAL">اعتيادي</option><option value="URGENT">مستعجل</option><option value="EMERGENCY">طارئ</option></select></div>
-        </div>
-    `;
+      <div class="details">
+        <div class="field"><label>تحويل مباشر إلى طبيب (اختياري)</label><select id="pf-doctor"><option value="">— تسجيل الملف فقط دون تحويل —</option>${state.doctors.map((d) => `<option value="${d.id}">${esc(d.name)}${d.specialty ? ' — ' + esc(d.specialty) : ''}</option>`).join('')}</select></div>
+        <div class="field"><label>مستوى الأولوية</label><select id="pf-priority"><option value="NORMAL">اعتيادي</option><option value="URGENT">مستعجل</option><option value="EMERGENCY">طارئ</option></select></div>
+      </div>`;
     openModal(isEdit ? 'تعديل بيانات المريض' : 'تسجيل مريض جديد', `
       <form id="pat-form">
         <div class="field"><label>الاسم الكامل</label><input id="pf-name" value="${esc(rawVal(p && p.fullName))}" required></div>
@@ -832,10 +670,7 @@
         ${doctorSection}
         <div class="field"><label>العنوان</label><input id="pf-addr" value="${esc(rawVal(p && p.address))}"></div>
         <div class="field"><label>ملاحظات</label><textarea id="pf-notes">${esc(rawVal(p && p.notes))}</textarea></div>
-        <div class="modal-actions">
-          <button type="button" class="soft" id="pf-cancel">إلغاء</button>
-          <button type="submit" class="primary">حفظ</button>
-        </div>
+        <div class="modal-actions"><button type="button" class="soft" id="pf-cancel">إلغاء</button><button type="submit" class="primary">حفظ</button></div>
       </form>
     `, () => {
       if (p && p.gender) $('pf-gender').value = p.gender;
@@ -844,140 +679,83 @@
       $('pat-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const payload = {
-          fullName: $('pf-name').value.trim(),
-          nationalId: $('pf-nid').value.trim(),
-          gender: $('pf-gender').value,
-          birthDate: $('pf-dob').value || null,
-          phone: $('pf-phone').value.trim(),
-          address: $('pf-addr').value.trim(),
-          bloodType: $('pf-blood').value,
-          rfidUid: $('pf-rfid').value.trim(),
-          notes: $('pf-notes').value.trim(),
+          fullName: $('pf-name').value.trim(), nationalId: $('pf-nid').value.trim(),
+          gender: $('pf-gender').value, birthDate: $('pf-dob').value || null,
+          phone: $('pf-phone').value.trim(), address: $('pf-addr').value.trim(),
+          bloodType: $('pf-blood').value, rfidUid: $('pf-rfid').value.trim(), notes: $('pf-notes').value.trim(),
         };
         const chosenDocId = !isEdit && $('pf-doctor') ? Number($('pf-doctor').value) : 0;
-        const chosenPriority = !isEdit && $('pf-priority') ? $('pf-priority').value : 'NORMAL';
         try {
-          const saved = isEdit
-            ? await api('PUT', `/api/patients/${p.id}`, payload)
-            : await api('POST', '/api/patients', payload);
+          const saved = isEdit ? await api('PUT', `/api/patients/${p.id}`, payload) : await api('POST', '/api/patients', payload);
           if (chosenDocId) {
             await api('POST', '/api/appointments', {
-              patientId: saved.id,
-              doctorId: chosenDocId,
-              priority: chosenPriority,
-              reason: payload.notes,
-              checkIn: true,
+              patientId: saved.id, doctorId: chosenDocId, priority: $('pf-priority').value, reason: payload.notes, checkIn: true,
             });
           }
           closeModal();
           toast(isEdit ? 'تم تحديث ملف المريض' : (chosenDocId ? 'تم تسجيل المريض وتحويله إلى طابور الطبيب' : 'تم تسجيل المريض بنجاح'));
-          if (onSaved) onSaved(saved);
-          else loadPatients();
-        } catch {
-          // handled
-        }
+          if (onSaved) onSaved(saved); else loadPatients();
+        } catch {}
       });
     });
   }
 
   async function openPatientProfileModal(id) {
     try {
-      const h = await api('GET', `/api/patients/${id}/history`);
-      const p = h.patient;
-      const vitals = h.vitals || [];
-      const appts = h.appointments || [];
-      const invoices = h.invoices;
-      const g = p.gender === 'Male' ? 'ذكر' : p.gender === 'Female' ? 'أنثى' : (p.gender || '—');
-      const vitalsHtml = vitals.length
-        ? vitals.slice(0, 5).map((v) => `<div>${fmtNum(v.heartRate)} BPM — ${fmtDate(v.measuredAt)} ${fmtTime(v.measuredAt)}</div>`).join('')
-        : 'لا توجد قياسات نبض مسجلة.';
-      const apptsHtml = appts.length
-        ? appts.slice(0, 6).map((a) => {
-            const st = APPT_STATUS[a.status] || { label: a.status, cls: 'p-blue' };
-            const diag = a.diagnosis ? ` • التشخيص: ${esc(a.diagnosis)}` : '';
-            const tx = a.treatmentNotes ? `<div style="font-size:10px;color:var(--muted)">العلاج: ${esc(a.treatmentNotes)}</div>` : '';
-            return `<div style="padding:6px 0;border-bottom:1px solid var(--line)">
-              <span>${fmtDate(a.appointmentTime)} — ${esc(a.doctorName)}</span>
-              <span class="pill ${st.cls}" style="margin-right:6px">${esc(st.label)}</span>
-              <span style="font-size:11px">${diag}</span>${tx}
-            </div>`;
-          }).join('')
-        : 'لا توجد زيارات مسجلة.';
-      const invSection = Array.isArray(invoices) ? `
-        <div class="detail" style="margin-top:12px"><small>سجل الفواتير (${fmtNum(invoices.length)})</small><b>${
-          invoices.length
-            ? invoices.slice(0, 6).map((i) => `<div style="padding:4px 0;border-bottom:1px solid var(--line)">#${i.id} — ${fmtNum(i.amount)} د.ع <span class="pill ${i.status === 'PAID' ? 'p-green' : 'p-amber'}">${i.status === 'PAID' ? 'مدفوعة' : 'غير مدفوعة'}</span></div>`).join('')
-            : 'لا توجد فواتير مسجلة.'
-        }</b></div>
-      ` : '';
+      const { patient: p, vitals = [], appointments: appts = [], invoices } = await api('GET', `/api/patients/${id}/history`);
+      const vitalsHtml = vitals.length ? vitals.slice(0, 5).map((v) => `<div>${fmtNum(v.heartRate)} BPM — ${fmtDate(v.measuredAt)} ${fmtTime(v.measuredAt)}</div>`).join('') : 'لا توجد قياسات نبض مسجلة.';
+      const apptsHtml = appts.length ? appts.slice(0, 6).map((a) => {
+        const st = APPT_STATUS[a.status] || { label: a.status, cls: 'p-blue' };
+        return `<div class="row-sep"><span>${fmtDate(a.appointmentTime)} — ${esc(a.doctorName)}</span> <span class="pill ${st.cls}">${esc(st.label)}</span>${a.diagnosis ? ` <span>• التشخيص: ${esc(a.diagnosis)}</span>` : ''}${a.treatmentNotes ? `<div class="sub-line">العلاج: ${esc(a.treatmentNotes)}</div>` : ''}</div>`;
+      }).join('') : 'لا توجد زيارات مسجلة.';
+      const invSection = Array.isArray(invoices) ? `<div class="detail mt-12"><small>سجل الفواتير (${fmtNum(invoices.length)})</small><b>${
+        invoices.length ? invoices.slice(0, 6).map((i) => `<div class="row-sep">#${i.id} — ${fmtNum(i.amount)} د.ع <span class="pill ${i.status === 'PAID' ? 'p-green' : 'p-amber'}">${i.status === 'PAID' ? 'مدفوعة' : 'غير مدفوعة'}</span></div>`).join('') : 'لا توجد فواتير مسجلة.'
+      }</b></div>` : '';
       openModal(`ملف المريض: ${p.fullName}`, `
         <div class="details">
           <div class="detail"><small>رقم الملف</small><b>#${p.id}</b></div>
-          <div class="detail"><small>العمر / الجنس</small><b>${p.age !== null && p.age !== undefined ? fmtNum(p.age) + ' سنة' : '—'} / ${esc(g)}</b></div>
+          <div class="detail"><small>العمر / الجنس</small><b>${p.age != null ? fmtNum(p.age) + ' سنة' : '—'} / ${esc(fmtGender(p.gender) || '—')}</b></div>
           <div class="detail"><small>الهاتف</small><b>${esc(p.phone)}</b></div>
           <div class="detail"><small>فصيلة الدم</small><b>${esc(p.bloodType)}</b></div>
           <div class="detail"><small>رقم الهوية</small><b>${esc(p.nationalId)}</b></div>
           <div class="detail"><small>بطاقة RFID</small><b>${esc(p.rfidUid)}</b></div>
         </div>
-        <div class="detail" style="margin-top:12px"><small>العنوان</small><b>${esc(p.address)}</b></div>
-        <div class="detail" style="margin-top:12px"><small>ملاحظات</small><b>${esc(p.notes)}</b></div>
-        <div class="detail" style="margin-top:12px"><small>سجل الزيارات والتشخيص والعلاج (${fmtNum(appts.length)})</small><b>${apptsHtml}</b></div>
+        <div class="detail mt-12"><small>العنوان</small><b>${esc(p.address)}</b></div>
+        <div class="detail mt-12"><small>ملاحظات</small><b>${esc(p.notes)}</b></div>
+        <div class="detail mt-12"><small>سجل الزيارات والتشخيص والعلاج (${fmtNum(appts.length)})</small><b>${apptsHtml}</b></div>
         ${invSection}
-        <div class="detail" style="margin-top:12px"><small>آخر قياسات النبض</small><b>${vitalsHtml}</b></div>
+        <div class="detail mt-12"><small>آخر قياسات النبض</small><b>${vitalsHtml}</b></div>
       `);
-    } catch {
-      // handled
-    }
+    } catch {}
   }
 
   $('pat-search-btn').addEventListener('click', loadPatients);
-  $('pat-search-input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); loadPatients(); }
-  });
+  $('pat-search-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); loadPatients(); } });
   $('pat-new-btn').addEventListener('click', () => openPatientModal(null));
   $('pat-body').addEventListener('click', async (e) => {
     const viewBtn = e.target.closest('[data-view-pat]');
-    if (viewBtn) { openPatientProfileModal(Number(viewBtn.dataset.viewPat)); return; }
+    if (viewBtn) return openPatientProfileModal(Number(viewBtn.dataset.viewPat));
     const editBtn = e.target.closest('[data-edit-pat]');
-    if (editBtn) {
-      const p = state.patientsCache.find((x) => x.id === Number(editBtn.dataset.editPat));
-      if (p) openPatientModal(p);
-      return;
-    }
+    if (editBtn) { const p = state.patientsCache.find((x) => x.id === Number(editBtn.dataset.editPat)); if (p) openPatientModal(p); return; }
     const delBtn = e.target.closest('[data-del-pat]');
-    if (delBtn) {
-      try {
-        await api('DELETE', `/api/patients/${delBtn.dataset.delPat}`);
-        toast('تم حذف ملف المريض');
-        loadPatients();
-      } catch {
-        // handled
-      }
-    }
+    if (!delBtn) return;
+    const p = state.patientsCache.find((x) => x.id === Number(delBtn.dataset.delPat));
+    if (!window.confirm(`هل تريد حذف ملف المريض "${(p && p.fullName) || '#' + delBtn.dataset.delPat}" نهائياً مع كافة مواعيده وفواتيره؟`)) return;
+    try { await api('DELETE', `/api/patients/${delBtn.dataset.delPat}`); toast('تم حذف ملف المريض'); loadPatients(); } catch {}
   });
 
   // 6. RFID Page
-  async function loadRfidPage() {
-    await refreshSerialPorts();
-    await pollDeviceState();
-  }
-
+  async function loadRfidPage() { await refreshSerialPorts(); await pollDeviceState(); }
   async function refreshSerialPorts() {
     try {
       const d = await api('GET', '/api/device/ports');
-      const sel = $('rfid-port-select');
-      const ports = d.ports || [];
-      const list = [...ports];
+      const list = [...(d.ports || [])];
       if (d.defaultPort && !list.includes(d.defaultPort)) list.push(d.defaultPort);
-      sel.innerHTML = list.length
-        ? list.map((p) => `<option value="${esc(p)}">${esc(p)}${d.connected && d.port === p ? ' — متصل' : ''}</option>`).join('')
-        : '<option value="COM3">COM3</option>';
-      if (d.port) sel.value = d.port;
-      else if (d.defaultPort) sel.value = d.defaultPort;
+      const sel = $('rfid-port-select');
+      sel.innerHTML = list.length ? list.map((p) => `<option value="${esc(p)}">${esc(p)}${d.connected && d.port === p ? ' — متصل' : ''}</option>`).join('') : '<option value="COM3">COM3</option>';
+      sel.value = d.port || d.defaultPort || sel.value;
       updateDeviceIndicators(d);
-    } catch {
-      // handled
-    }
+    } catch {}
   }
 
   async function rfidLookup(raw, silent = false) {
@@ -992,26 +770,19 @@
           <div class="detail"><small>الاسم</small><b>${esc(p.fullName)}</b></div>
           <div class="detail"><small>رقم الملف</small><b>#${p.id}</b></div>
           <div class="detail"><small>الهاتف</small><b>${esc(p.phone)}</b></div>
-          <div class="detail"><small>فصيلة الدم / العمر</small><b>${esc(p.bloodType)} • ${p.age !== null && p.age !== undefined ? fmtNum(p.age) + ' سنة' : '—'}</b></div>
-        </div>
-      `;
+          <div class="detail"><small>فصيلة الدم / العمر</small><b>${esc(p.bloodType)} • ${p.age != null ? fmtNum(p.age) + ' سنة' : '—'}</b></div>
+        </div>`;
     } catch {
       state.rfidPatient = null;
       $('rfid-open-profile-btn').classList.add('hidden');
       const canManage = hasRole('ADMIN', 'RECEPTIONIST');
-      const actionsHtml = canManage ? `
-        <div class="inline-row" style="margin-top:12px;flex-wrap:wrap">
+      $('rfid-patient-result').innerHTML = `<span style="color:#c65e61">لم يتم العثور على مريض مرتبط بالبطاقة <b>${esc(uid)}</b>.</span>${canManage ? `
+        <div class="inline-row mt-12" style="flex-wrap:wrap">
           <button type="button" class="primary" id="rfid-register-new-btn">＋ تسجيل مريض جديد بهذه البطاقة</button>
           <button type="button" class="soft" id="rfid-link-existing-btn">ربط البطاقة بمريض حالي</button>
-        </div>
-      ` : '';
-      $('rfid-patient-result').innerHTML = `<span style="color:#c65e61">لم يتم العثور على مريض مرتبط بالبطاقة <b>${esc(uid)}</b>.</span>${actionsHtml}`;
+        </div>` : ''}`;
       if (canManage) {
-        $('rfid-register-new-btn').addEventListener('click', () => {
-          openPatientModal({ rfidUid: uid }, (saved) => {
-            rfidLookup(saved.rfidUid || uid, true);
-          });
-        });
+        $('rfid-register-new-btn').addEventListener('click', () => openPatientModal({ rfidUid: uid }, (s) => rfidLookup(s.rfidUid || uid, true)));
         $('rfid-link-existing-btn').addEventListener('click', () => openLinkRfidModal(uid));
       }
       if (!silent) toast('البطاقة غير مسجلة لأي مريض.', true);
@@ -1022,102 +793,150 @@
     try {
       const patients = await api('GET', '/api/patients');
       state.patientsCache = patients;
-      if (!patients.length) {
-        toast('لا يوجد مرضى مسجلون حالياً. سجّل مريضاً جديداً أولاً.', true);
-        return;
-      }
+      if (!patients.length) { toast('لا يوجد مرضى مسجلون حالياً.', true); return; }
       openModal(`ربط البطاقة ${uid} بمريض`, `
         <form id="link-rfid-form">
-          <div class="field">
-            <label for="lr-patient">اختر المريض</label>
-            <select id="lr-patient" required>
-              ${patients.map((p) => `<option value="${p.id}">${esc(p.fullName)} (#${p.id})${p.rfidUid ? ' — لديه بطاقة: ' + esc(p.rfidUid) : ''}</option>`).join('')}
-            </select>
-          </div>
-          <div class="modal-actions">
-            <button type="button" class="soft" id="lr-cancel">إلغاء</button>
-            <button type="submit" class="primary">ربط البطاقة</button>
-          </div>
+          <div class="field"><label for="lr-patient">اختر المريض</label><select id="lr-patient" required>${patients.map((p) => `<option value="${p.id}">${esc(p.fullName)} (#${p.id})${p.rfidUid ? ' — لديه بطاقة: ' + esc(p.rfidUid) : ''}</option>`).join('')}</select></div>
+          <div class="modal-actions"><button type="button" class="soft" id="lr-cancel">إلغاء</button><button type="submit" class="primary">ربط البطاقة</button></div>
         </form>
       `, () => {
         $('lr-cancel').addEventListener('click', closeModal);
         $('link-rfid-form').addEventListener('submit', async (e) => {
           e.preventDefault();
-          const pid = Number($('lr-patient').value);
-          const p = state.patientsCache.find((x) => x.id === pid);
+          const p = state.patientsCache.find((x) => x.id === Number($('lr-patient').value));
           if (!p) return;
           try {
-            const payload = {
-              fullName: p.fullName,
-              nationalId: p.nationalId || '',
-              gender: p.gender || '',
-              birthDate: p.birthDate || null,
-              phone: p.phone || '',
-              address: p.address || '',
-              bloodType: p.bloodType || '',
-              rfidUid: uid,
-              notes: p.notes || '',
-            };
-            await api('PUT', `/api/patients/${p.id}`, payload);
-            closeModal();
-            toast(`تم ربط البطاقة ${uid} بالمريض ${p.fullName}`);
-            await rfidLookup(uid, true);
-          } catch {
-            // handled
-          }
+            await api('PUT', `/api/patients/${p.id}`, { ...p, rfidUid: uid });
+            closeModal(); toast(`تم ربط البطاقة ${uid} بالمريض ${p.fullName}`); rfidLookup(uid, true);
+          } catch {}
         });
       });
-    } catch {
-      // handled
-    }
+    } catch {}
   }
 
   $('rfid-refresh-ports-btn').addEventListener('click', refreshSerialPorts);
   $('rfid-connect-btn').addEventListener('click', async () => {
     const port = $('rfid-port-select').value;
-    try {
-      const d = await api('POST', '/api/device/connect', port ? { port } : {});
-      updateDeviceIndicators(d);
-      toast(`تم الاتصال بالمنفذ ${d.port || port}`);
-    } catch {
-      // handled
-    }
+    try { const d = await api('POST', '/api/device/connect', port ? { port } : {}); updateDeviceIndicators(d); toast(`تم الاتصال بالمنفذ ${d.port || port}`); } catch {}
   });
   $('rfid-disconnect-btn').addEventListener('click', async () => {
-    try {
-      const d = await api('POST', '/api/device/disconnect', {});
-      updateDeviceIndicators(d);
-      toast('تم قطع الاتصال بالجهاز');
-    } catch {
-      // handled
-    }
+    try { updateDeviceIndicators(await api('POST', '/api/device/disconnect', {})); toast('تم قطع الاتصال بالجهاز'); } catch {}
   });
   $('rfid-lookup-btn').addEventListener('click', () => rfidLookup());
-  $('rfid-manual-input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); rfidLookup(); }
-  });
-  $('rfid-open-profile-btn').addEventListener('click', () => {
-    if (state.rfidPatient) openPatientProfileModal(state.rfidPatient.id);
+  $('rfid-manual-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); rfidLookup(); } });
+  $('rfid-open-profile-btn').addEventListener('click', () => { if (state.rfidPatient) openPatientProfileModal(state.rfidPatient.id); });
+  $('rfid-start-hr-btn').addEventListener('click', async () => {
+    try {
+      if (state.hrActive) {
+        updateHeartRateSession(await api('POST', '/api/device/hr/stop', {}));
+        toast('تم إلغاء قياس نبض القلب');
+      } else {
+        updateHeartRateSession(await api('POST', '/api/device/hr/start', {}));
+        toast('ثبّت إصبع المريض على الحساس لمدة 15 ثانية...');
+      }
+    } catch {}
   });
   $('rfid-save-hr-btn').addEventListener('click', async () => {
+    if (state.hrActive) { toast('انتظر حتى ينتهي القياس أولاً.', true); return; }
     if (!state.rfidPatient) { toast('امسح بطاقة مريض أولاً.', true); return; }
-    if (state.lastBpm === null) { toast('لا توجد قراءة نبض من الحساس بعد.', true); return; }
+    if (state.lastBpm == null) { toast('ابدأ قياس النبض (15 ثانية) أولاً.', true); return; }
     try {
-      const v = await api('POST', '/api/vitals', {
-        patientId: state.rfidPatient.id,
-        heartRate: Number(state.lastBpm),
-      });
+      const v = await api('POST', '/api/vitals', { patientId: state.rfidPatient.id, heartRate: Number(state.lastBpm) });
       toast(`تم حفظ نبض القلب (${v.heartRate} BPM) للمريض ${state.rfidPatient.fullName}`);
-    } catch {
-      // handled
-    }
+    } catch {}
   });
 
-  // 7. Settings & Users
+  // 7. Monthly Reports (Printable & CSV Export)
+  function currentMonthStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+  function fmtMonthLabel(ym) {
+    const d = new Date(`${ym}-01T00:00:00`);
+    return Number.isNaN(d.getTime()) ? ym : d.toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' });
+  }
+
+  async function loadReports() {
+    const input = $('rep-month-input');
+    if (!input.value) input.value = currentMonthStr();
+    const month = input.value;
+    try {
+      const s = await api('GET', `/api/reports/summary?month=${encodeURIComponent(month)}`);
+      state.lastReport = s;
+      const monthLabel = fmtMonthLabel(s.month || month);
+      const now = new Date().toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' });
+      setText('rep-print-title', `عيادتي — التقرير الشهري (${monthLabel})`);
+      setText('rep-month-badge', monthLabel);
+      setText('rep-meta', `تاريخ الإصدار: ${now} • أُعدّ بواسطة: ${(state.user && state.user.fullName) || '—'}`);
+      setText('rep-patients', fmtNum(s.patients));
+      setText('rep-appts', fmtNum(s.monthlyAppointments));
+      setText('rep-completed-sub', `${fmtNum(s.monthlyCompleted)} مكتملة خلال الشهر`);
+      setText('rep-paid', fmtNum(s.monthlyPaid));
+      setText('rep-unpaid', fmtNum(s.monthlyUnpaid));
+      const weeks = s.monthlyWeeks || [];
+      renderBarChart('rep-weekly-chart', weeks, 'count');
+      $('rep-daily-body').innerHTML = weeks.length
+        ? weeks.map((w) => `<tr>
+            <td>${esc(w.label)}</td>
+            <td>${esc(w.range)}</td>
+            <td>${fmtNum(w.count)}</td>
+            <td>${fmtNum(w.amount)} د.ع</td>
+          </tr>`).join('')
+        : '<tr><td colspan="4" class="empty-note">لا توجد بيانات لهذا الشهر.</td></tr>';
+      const docs = s.doctorStats || [];
+      setText('rep-doc-count', `${fmtNum(docs.length)} أطباء`);
+      $('rep-doctors-body').innerHTML = docs.length
+        ? docs.map((d) => `<tr>
+            <td>${esc(d.name)}</td>
+            <td>${esc(d.specialty || 'العيادة العامة')}</td>
+            <td>${fmtNum(d.fee)} د.ع</td>
+            <td><span class="pill p-green">${fmtNum(d.completed)}</span></td>
+            <td>${fmtNum(d.total)}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="5" class="empty-note">لا يوجد أطباء مسجلون.</td></tr>';
+    } catch {}
+  }
+
+  function exportReportCsv() {
+    const s = state.lastReport;
+    if (!s) { toast('حمّل التقرير أولاً.', true); return; }
+    const ym = s.month || currentMonthStr();
+    const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [
+      ['التقرير الشهري — عيادتي', fmtMonthLabel(ym)],
+      [],
+      ['المؤشر', 'القيمة'],
+      ['إجمالي المرضى المسجلين', s.patients ?? 0],
+      ['مواعيد الشهر', s.monthlyAppointments ?? 0],
+      ['المعاينات المكتملة خلال الشهر', s.monthlyCompleted ?? 0],
+      ['إيرادات الشهر المدفوعة (د.ع)', s.monthlyPaid ?? 0],
+      ['فواتير الشهر غير المدفوعة (د.ع)', s.monthlyUnpaid ?? 0],
+      [],
+      ['الأسبوع', 'الأيام', 'عدد المواعيد', 'الإيرادات (د.ع)'],
+      ...(s.monthlyWeeks || []).map((w) => [w.label, w.range, w.count || 0, w.amount || 0]),
+      [],
+      ['الطبيب', 'التخصص', 'أجرة الكشف', 'المكتملة', 'إجمالي الشهر'],
+      ...(s.doctorStats || []).map((d) => [d.name, d.specialty || 'العيادة العامة', d.fee || 0, d.completed || 0, d.total || 0]),
+    ];
+    const csv = '\uFEFF' + lines.map((r) => r.map(cell).join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `clinic-report-${ym}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast(`تم تصدير تقرير ${fmtMonthLabel(ym)} بصيغة CSV`);
+  }
+
+  $('rep-month-input').addEventListener('change', loadReports);
+  $('rep-refresh-btn').addEventListener('click', loadReports);
+  $('rep-print-btn').addEventListener('click', () => window.print());
+  $('rep-csv-btn').addEventListener('click', exportReportCsv);
+
+  // 8. Settings & Users
   async function loadSettings() {
-    $('set-username').textContent = state.user.username;
-    $('set-fullname').textContent = state.user.fullName;
-    $('set-role').textContent = ROLE_LABELS[state.user.role] || state.user.role;
+    setText('set-username', state.user.username);
+    setText('set-fullname', state.user.fullName);
+    setText('set-role', ROLE_LABELS[state.user.role] || state.user.role);
     if (!hasRole('ADMIN')) return;
     try {
       const users = await api('GET', '/api/users');
@@ -1133,51 +952,41 @@
           <button type="button" class="soft btn-sm" data-toggle-user="${u.id}">${u.active ? 'إيقاف' : 'تفعيل'}</button>
         </td>
       </tr>`).join('');
-    } catch {
-      // handled
-    }
+    } catch {}
   }
 
   function openUserModal(u) {
     const isEdit = Boolean(u);
+    const isDoc = (role) => role === 'DOCTOR';
     openModal(isEdit ? 'تعديل مستخدم' : 'إضافة مستخدم جديد', `
       <form id="user-form">
         <div class="field"><label>اسم المستخدم</label><input id="uf-username" value="${esc(rawVal(u && u.username))}" required></div>
         <div class="field"><label>الاسم الكامل</label><input id="uf-fullname" value="${esc(rawVal(u && u.fullName))}" required></div>
         ${isEdit ? '' : '<div class="field"><label>الدور</label><select id="uf-role"><option value="RECEPTIONIST">استقبال</option><option value="DOCTOR">طبيب</option><option value="ADMIN">مدير</option></select></div>'}
         <div class="field"><label>${isEdit ? 'كلمة مرور جديدة (اتركها فارغة للإبقاء)' : 'كلمة المرور'}</label><input id="uf-password" type="password" ${isEdit ? '' : 'required'}></div>
-        <div class="details">
+        <div class="details" id="uf-doc-fields">
           <div class="field"><label>التخصص (للطبيب)</label><input id="uf-spec" value="${esc(rawVal(u && u.specialty))}"></div>
           <div class="field"><label>أجرة الاستشارة</label><input id="uf-fee" type="number" min="0" value="${u && u.consultationFee !== undefined ? u.consultationFee : 0}"></div>
         </div>
         <div class="modal-actions"><button type="button" class="soft" id="uf-cancel">إلغاء</button><button type="submit" class="primary">حفظ</button></div>
       </form>
     `, () => {
+      const syncDocFields = () => $('uf-doc-fields').classList.toggle('hidden', !isDoc(isEdit ? u.role : $('uf-role').value));
+      syncDocFields();
+      if (!isEdit) $('uf-role').addEventListener('change', syncDocFields);
       $('uf-cancel').addEventListener('click', closeModal);
       $('user-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const payload = {
-          username: $('uf-username').value.trim(),
-          fullName: $('uf-fullname').value.trim(),
-          specialty: $('uf-spec').value.trim(),
-          consultationFee: $('uf-fee').value.trim() || '0',
+          username: $('uf-username').value.trim(), fullName: $('uf-fullname').value.trim(),
+          specialty: $('uf-spec').value.trim(), consultationFee: $('uf-fee').value.trim() || '0',
         };
-        const pwd = $('uf-password').value;
-        if (pwd) payload.password = pwd;
+        if ($('uf-password').value) payload.password = $('uf-password').value;
         try {
-          if (isEdit) {
-            payload.active = u.active;
-            await api('PUT', `/api/users/${u.id}`, payload);
-          } else {
-            payload.role = $('uf-role').value;
-            await api('POST', '/api/users', payload);
-          }
-          closeModal();
-          toast(isEdit ? 'تم تحديث بيانات المستخدم' : 'تم إنشاء المستخدم');
-          loadSettings();
-        } catch {
-          // handled
-        }
+          if (isEdit) { payload.active = u.active; await api('PUT', `/api/users/${u.id}`, payload); }
+          else { payload.role = $('uf-role').value; await api('POST', '/api/users', payload); }
+          closeModal(); toast(isEdit ? 'تم تحديث بيانات المستخدم' : 'تم إنشاء المستخدم'); loadSettings();
+        } catch {}
       });
     });
   }
@@ -1185,20 +994,9 @@
   $('set-add-user-btn').addEventListener('click', () => openUserModal(null));
   $('set-users-body').addEventListener('click', async (e) => {
     const editBtn = e.target.closest('[data-edit-user]');
-    if (editBtn) {
-      const u = state.usersCache.find((x) => x.id === Number(editBtn.dataset.editUser));
-      if (u) openUserModal(u);
-      return;
-    }
+    if (editBtn) { const u = state.usersCache.find((x) => x.id === Number(editBtn.dataset.editUser)); if (u) openUserModal(u); return; }
     const toggleBtn = e.target.closest('[data-toggle-user]');
-    if (toggleBtn) {
-      try {
-        await api('POST', `/api/users/${toggleBtn.dataset.toggleUser}/toggle-active`);
-        toast('تم تحديث حالة الحساب');
-        loadSettings();
-      } catch {
-        // handled
-      }
-    }
+    if (!toggleBtn) return;
+    try { await api('POST', `/api/users/${toggleBtn.dataset.toggleUser}/toggle-active`); toast('تم تحديث حالة الحساب'); loadSettings(); } catch {}
   });
 })();

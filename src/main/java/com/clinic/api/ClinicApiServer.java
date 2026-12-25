@@ -41,7 +41,9 @@ import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +67,19 @@ public final class ClinicApiServer {
     private static final AppointmentDao APPOINTMENTS = new AppointmentDao();
     private static final InvoiceDao INVOICES = new InvoiceDao();
     private static final VitalSignDao VITALS = new VitalSignDao();
+    private static final int HR_MIN_VALID = 40;
+    private static final int HR_MAX_VALID = 190;
+    private static final long HR_WARMUP_MS = 3_000L;
+    private static final long HR_DURATION_MS = 15_000L;
+    private static final int HR_MIN_SAMPLES = 3;
+    private static final Object HR_LOCK = new Object();
+    private static boolean hrSessionActive;
+    private static boolean hrSessionFinished;
+    private static long hrSessionId;
+    private static long hrSessionStartedAt;
+    private static final List<Integer> HR_SESSION_SAMPLES = new ArrayList<>();
+    private static Integer hrSessionResult;
+    private static int hrSessionSampleCount;
     private static final AtomicLong DEVICE_SEQ = new AtomicLong(0);
     private static volatile String lastRfidUid;
     private static volatile long lastRfidSeq;
@@ -87,8 +102,12 @@ public final class ClinicApiServer {
 
         @Override
         public void onHeartRate(int bpm) {
+            if (bpm < HR_MIN_VALID || bpm > HR_MAX_VALID) {
+                return;
+            }
             lastHeartRate = bpm;
             lastHeartRateSeq = DEVICE_SEQ.incrementAndGet();
+            recordHeartRateSample(bpm);
         }
 
         @Override
@@ -98,6 +117,7 @@ public final class ClinicApiServer {
                 connectedPort = status.substring(10);
             } else if ("DISCONNECTED".equals(status)) {
                 connectedPort = null;
+                cancelHrSession();
             }
         }
     };
@@ -289,7 +309,22 @@ public final class ClinicApiServer {
         if (path.equals("/api/device/disconnect") && method.equals("POST")) {
             require(user, Permission.RFID_LOOKUP);
             Esp32SerialManager.getInstance().disconnect();
+            cancelHrSession();
             send(x, 200, map("connected", false, "status", lastDeviceStatus));
+            return;
+        }
+        if (path.equals("/api/device/hr/start") && method.equals("POST")) {
+            require(user, Permission.MEASURE_HEART_RATE);
+            if (!Esp32SerialManager.getInstance().isConnected()) {
+                throw new ApiError(409, "الجهاز غير متصل. اتصل بقارئ ESP32 أولاً.");
+            }
+            send(x, 200, startHrSession());
+            return;
+        }
+        if (path.equals("/api/device/hr/stop") && method.equals("POST")) {
+            require(user, Permission.MEASURE_HEART_RATE);
+            cancelHrSession();
+            send(x, 200, hrSessionDto());
             return;
         }
         if (path.equals("/api/device/state") && method.equals("GET")) {
@@ -297,11 +332,115 @@ public final class ClinicApiServer {
             Esp32SerialManager mgr = Esp32SerialManager.getInstance();
             send(x, 200, map("connected", mgr.isConnected(), "port", connectedPort, "status", lastDeviceStatus,
                     "lastRfid", lastRfidUid, "rfidSeq", lastRfidSeq,
-                    "lastHeartRate", lastHeartRate, "heartRateSeq", lastHeartRateSeq));
+                    "lastHeartRate", lastHeartRate, "heartRateSeq", lastHeartRateSeq,
+                    "hrSession", hrSessionDto()));
             return;
         }
         if (path.equals("/api/vitals")) { vitals(x, user, method); return; }
         throw new ApiError(404, "الصفحة المطلوبة غير موجودة.");
+    }
+
+    private static Map<String, Object> startHrSession() {
+        synchronized (HR_LOCK) {
+            hrSessionActive = true;
+            hrSessionFinished = false;
+            hrSessionId = DEVICE_SEQ.incrementAndGet();
+            hrSessionStartedAt = System.currentTimeMillis();
+            HR_SESSION_SAMPLES.clear();
+            hrSessionResult = null;
+            hrSessionSampleCount = 0;
+            return hrSessionDtoLocked();
+        }
+    }
+
+    private static void cancelHrSession() {
+        synchronized (HR_LOCK) {
+            hrSessionActive = false;
+            hrSessionFinished = false;
+            HR_SESSION_SAMPLES.clear();
+            hrSessionResult = null;
+            hrSessionSampleCount = 0;
+        }
+    }
+
+    private static void recordHeartRateSample(int bpm) {
+        synchronized (HR_LOCK) {
+            if (!hrSessionActive) return;
+            long elapsed = System.currentTimeMillis() - hrSessionStartedAt;
+            if (elapsed >= HR_DURATION_MS) {
+                finalizeHrSessionLocked();
+            } else if (elapsed >= HR_WARMUP_MS) {
+                HR_SESSION_SAMPLES.add(bpm);
+                hrSessionSampleCount = HR_SESSION_SAMPLES.size();
+            }
+        }
+    }
+
+    private static void finalizeHrSessionLocked() {
+        hrSessionActive = false;
+        hrSessionFinished = true;
+        hrSessionSampleCount = HR_SESSION_SAMPLES.size();
+        hrSessionResult = hrSessionSampleCount >= HR_MIN_SAMPLES ? computeTrimmedMean(HR_SESSION_SAMPLES) : null;
+        if (hrSessionResult != null) {
+            lastHeartRate = hrSessionResult;
+            lastHeartRateSeq = DEVICE_SEQ.incrementAndGet();
+        }
+    }
+
+    private static int computeTrimmedMean(List<Integer> samples) {
+        List<Integer> sorted = new ArrayList<>(samples);
+        Collections.sort(sorted);
+        int n = sorted.size();
+        int trim = n >= 3 ? Math.max(1, (int) Math.floor(n * 0.20)) : 0;
+        if (trim * 2 >= n) trim = 0;
+        int sum = 0;
+        int count = n - (trim * 2);
+        for (int i = trim; i < n - trim; i++) {
+            sum += sorted.get(i);
+        }
+        return (int) Math.round(sum / (double) count);
+    }
+
+    private static Map<String, Object> hrSessionDto() {
+        synchronized (HR_LOCK) {
+            return hrSessionDtoLocked();
+        }
+    }
+
+    private static Map<String, Object> hrSessionDtoLocked() {
+        long now = System.currentTimeMillis();
+        if (hrSessionActive && (now - hrSessionStartedAt) >= HR_DURATION_MS) {
+            finalizeHrSessionLocked();
+        }
+        String phase = "IDLE";
+        long elapsedMs = 0;
+        int remainingSec = 0;
+        Integer averageBpm = null;
+        if (hrSessionActive) {
+            elapsedMs = Math.max(0, Math.min(HR_DURATION_MS, now - hrSessionStartedAt));
+            remainingSec = (int) Math.ceil((HR_DURATION_MS - elapsedMs) / 1000.0);
+            phase = elapsedMs < HR_WARMUP_MS ? "WARMUP" : "MEASURING";
+            if (!HR_SESSION_SAMPLES.isEmpty()) {
+                averageBpm = computeTrimmedMean(HR_SESSION_SAMPLES);
+            }
+        } else if (hrSessionFinished) {
+            phase = "DONE";
+            elapsedMs = HR_DURATION_MS;
+            averageBpm = hrSessionResult;
+        }
+        return map(
+                "id", hrSessionId,
+                "active", hrSessionActive,
+                "finished", hrSessionFinished,
+                "phase", phase,
+                "elapsedMs", elapsedMs,
+                "remainingSec", remainingSec,
+                "durationSec", (int) (HR_DURATION_MS / 1000L),
+                "warmupSec", (int) (HR_WARMUP_MS / 1000L),
+                "minSamples", HR_MIN_SAMPLES,
+                "sampleCount", hrSessionSampleCount,
+                "averageBpm", averageBpm
+        );
     }
 
     private static void dashboard(HttpExchange x, User user) throws Exception {
@@ -323,26 +462,47 @@ public final class ClinicApiServer {
     private static void reportsSummary(HttpExchange x, User user) throws Exception {
         requireAny(user, Permission.MANAGE_BILLING, Permission.VIEW_REPORTS);
         LocalDate today = LocalDate.now();
+        String monthRaw = query(x).get("month");
+        YearMonth ym = (monthRaw != null && !monthRaw.isBlank()) ? YearMonth.parse(monthRaw.trim()) : YearMonth.now();
+        LocalDate mStart = ym.atDay(1);
+        LocalDate mEnd = ym.plusMonths(1).atDay(1);
+
         Map<LocalDate, BigDecimal> paidByDay = INVOICES.sumPaidByDay(7);
-        Map<LocalDate, Integer> apptsByDay = APPOINTMENTS.countByDay(7);
         List<Map<String, Object>> weeklyRevenue = new ArrayList<>();
-        List<Map<String, Object>> weeklyAppointments = new ArrayList<>();
         for (int i = 6; i >= 0; i--) {
             LocalDate d = today.minusDays(i);
             weeklyRevenue.add(map("date", d, "amount", paidByDay.getOrDefault(d, BigDecimal.ZERO)));
-            weeklyAppointments.add(map("date", d, "count", apptsByDay.getOrDefault(d, 0)));
         }
+
+        Map<LocalDate, Integer> monthApptsByDay = APPOINTMENTS.countByDayRange(mStart, mEnd);
+        Map<LocalDate, BigDecimal> monthPaidByDay = INVOICES.sumPaidByDayRange(mStart, mEnd);
+        List<Map<String, Object>> monthlyWeeks = new ArrayList<>();
+        int lastDay = ym.lengthOfMonth();
+        for (int w = 0, dStart = 1; dStart <= lastDay; w++, dStart += 7) {
+            int dEnd = Math.min(dStart + 6, lastDay);
+            int count = 0;
+            BigDecimal amount = BigDecimal.ZERO;
+            for (int day = dStart; day <= dEnd; day++) {
+                LocalDate cur = ym.atDay(day);
+                count += monthApptsByDay.getOrDefault(cur, 0);
+                amount = amount.add(monthPaidByDay.getOrDefault(cur, BigDecimal.ZERO));
+            }
+            monthlyWeeks.add(map("label", "الأسبوع " + (w + 1), "range", dStart + " - " + dEnd, "count", count, "amount", amount));
+        }
+
         send(x, 200, map(
+                "month", ym.toString(),
                 "patients", PATIENTS.countAll(),
-                "appointmentsToday", APPOINTMENTS.countByDate(today),
-                "completedToday", APPOINTMENTS.countCompletedToday(),
-                "waitingCount", APPOINTMENTS.countWaitingToday(),
                 "revenueToday", INVOICES.sumPaidToday(),
                 "paidInvoices", INVOICES.sumByStatus(InvoiceStatus.PAID),
                 "unpaidInvoices", INVOICES.sumByStatus(InvoiceStatus.UNPAID),
                 "weeklyRevenue", weeklyRevenue,
-                "weeklyAppointments", weeklyAppointments,
-                "doctorStats", APPOINTMENTS.doctorStats()
+                "monthlyAppointments", APPOINTMENTS.countByMonth(mStart, mEnd),
+                "monthlyCompleted", APPOINTMENTS.countCompletedByMonth(mStart, mEnd),
+                "monthlyPaid", INVOICES.sumByStatusInRange(InvoiceStatus.PAID, mStart, mEnd),
+                "monthlyUnpaid", INVOICES.sumByStatusInRange(InvoiceStatus.UNPAID, mStart, mEnd),
+                "monthlyWeeks", monthlyWeeks,
+                "doctorStats", APPOINTMENTS.doctorStats(mStart, mEnd)
         ));
     }
 
@@ -392,21 +552,18 @@ public final class ClinicApiServer {
         if (method.equals("GET")) {
             List<Appointment> list;
             if (user.getRole() == Role.DOCTOR) {
-                list = "all".equals(query(x).get("date"))
-                        ? APPOINTMENTS.findByDoctor(user.getId())
-                        : APPOINTMENTS.findByDoctorAndDate(user.getId(), dateQuery(x));
+                list = APPOINTMENTS.findByDoctorAndDate(user.getId(), dateQuery(x));
             } else {
                 require(user, Permission.MANAGE_APPOINTMENTS);
-                list = "all".equals(query(x).get("date")) ? APPOINTMENTS.findAll() : APPOINTMENTS.findByDate(dateQuery(x));
+                list = APPOINTMENTS.findByDate(dateQuery(x));
             }
             send(x, 200, list.stream().map(ClinicApiServer::appointmentDto).toList()); return;
         }
         if (method.equals("POST")) {
             require(user, Permission.MANAGE_APPOINTMENTS); Map<String, Object> b = body(x);
             Appointment a = new Appointment(); a.setPatientId(integer(b, "patientId")); a.setDoctorId(integer(b, "doctorId"));
-            boolean checkIn = Boolean.TRUE.equals(b.get("checkIn"));
-            String timeRaw = optionalStr(b, "appointmentTime");
-            a.setAppointmentTime(timeRaw != null ? parseDateTime(timeRaw) : (checkIn ? LocalDateTime.now() : parseDateTime(str(b, "appointmentTime"))));
+            LocalDateTime now = LocalDateTime.now();
+            a.setAppointmentTime(now);
             String priority = optionalStr(b, "priority");
             if (priority != null) {
                 String pUpper = priority.trim().toUpperCase();
@@ -418,12 +575,8 @@ public final class ClinicApiServer {
                 a.setPriority("NORMAL");
             }
             a.setReason(optionalStr(b, "reason"));
-            if (checkIn) {
-                a.setStatus(AppointmentStatus.WAITING);
-                a.setCheckedInAt(LocalDateTime.now());
-            } else {
-                a.setStatus(AppointmentStatus.SCHEDULED);
-            }
+            a.setStatus(AppointmentStatus.WAITING);
+            a.setCheckedInAt(now);
             a.setCreatedBy(user.getId()); APPOINTMENTS.insert(a);
             send(x, 201, appointmentDto(APPOINTMENTS.findById(a.getId()))); return;
         }
@@ -508,33 +661,17 @@ public final class ClinicApiServer {
     }
 
     private static void vitals(HttpExchange x, User user, String method) throws Exception {
-        if (method.equals("GET")) {
-            requireAny(user, Permission.RFID_LOOKUP, Permission.MEASURE_HEART_RATE);
-            String pid = query(x).get("patientId");
-            List<VitalSign> list = (pid != null && !pid.isBlank())
-                    ? VITALS.findByPatient(intPart(pid))
-                    : VITALS.findRecent(20);
-            send(x, 200, list.stream().map(ClinicApiServer::vitalDto).toList());
-            return;
-        }
-        if (method.equals("POST")) {
-            require(user, Permission.MEASURE_HEART_RATE);
-            Map<String, Object> b = body(x);
-            int hr = integer(b, "heartRate");
-            if (hr < 20 || hr > 250) {
-                throw new IllegalArgumentException("قيمة نبض القلب غير صالحة (20-250).");
-            }
-            VitalSign v = new VitalSign();
-            if (b.get("patientId") != null) {
-                v.setPatientId(integer(b, "patientId"));
-            }
-            v.setHeartRate(hr);
-            v.setMeasuredBy(user.getId());
-            VITALS.insert(v);
-            send(x, 201, vitalDto(VITALS.findById(v.getId())));
-            return;
-        }
-        throw new ApiError(405, "طريقة الطلب غير مدعومة.");
+        if (!method.equals("POST")) throw new ApiError(405, "طريقة الطلب غير مدعومة.");
+        require(user, Permission.MEASURE_HEART_RATE);
+        Map<String, Object> b = body(x);
+        int hr = integer(b, "heartRate");
+        if (hr < 20 || hr > 250) throw new IllegalArgumentException("قيمة نبض القلب غير صالحة (20-250).");
+        VitalSign v = new VitalSign();
+        if (b.get("patientId") != null) v.setPatientId(integer(b, "patientId"));
+        v.setHeartRate(hr);
+        v.setMeasuredBy(user.getId());
+        VITALS.insert(v);
+        send(x, 201, vitalDto(VITALS.findById(v.getId())));
     }
 
     private static Patient patientFrom(Map<String, Object> b) {
@@ -552,10 +689,6 @@ public final class ClinicApiServer {
     private static Map<String, Object> vitalDto(VitalSign v) { return map("id", v.getId(), "patientId", v.getPatientId(), "patientName", v.getPatientName(), "heartRate", v.getHeartRate(), "measuredBy", v.getMeasuredBy(), "measuredByName", v.getMeasuredByName(), "measuredAt", v.getMeasuredAt()); }
 
     private static LocalDate dateQuery(HttpExchange x) { String date = query(x).get("date"); return date == null || date.equals("today") ? LocalDate.now() : LocalDate.parse(date); }
-    private static LocalDateTime parseDateTime(String value) {
-        try { return LocalDateTime.parse(value); }
-        catch (java.time.format.DateTimeParseException ignored) { return java.time.OffsetDateTime.parse(value).toLocalDateTime(); }
-    }
     private static Map<String, String> query(HttpExchange x) { Map<String, String> result = new LinkedHashMap<>(); String q = x.getRequestURI().getRawQuery(); if (q != null) for (String p : q.split("&")) { String[] pair = p.split("=", 2); result.put(URLDecoder.decode(pair[0], StandardCharsets.UTF_8), pair.length > 1 ? URLDecoder.decode(pair[1], StandardCharsets.UTF_8) : ""); } return result; }
     private static Map<String, Object> body(HttpExchange x) throws IOException {
         return parseJsonObject(new String(x.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));

@@ -45,6 +45,12 @@ public class InvoiceDao extends BaseDao<Invoice> {
         return queryDecimal("SELECT COALESCE(SUM(amount), 0) FROM invoices WHERE status = ?", status.name());
     }
 
+    public BigDecimal sumByStatusInRange(InvoiceStatus status, LocalDate start, LocalDate end) throws SQLException {
+        String col = status == InvoiceStatus.PAID ? "COALESCE(paid_at, created_at)" : "created_at";
+        return queryDecimal("SELECT COALESCE(SUM(amount), 0) FROM invoices WHERE status = ? AND "
+                + col + " >= ? AND " + col + " < ?", status.name(), start.atStartOfDay(), end.atStartOfDay());
+    }
+
     public BigDecimal sumPaidToday() throws SQLException {
         return queryDecimal("SELECT COALESCE(SUM(amount), 0) FROM invoices "
                 + "WHERE status = 'PAID' AND DATE(COALESCE(paid_at, created_at)) = CURRENT_DATE");
@@ -63,6 +69,24 @@ public class InvoiceDao extends BaseDao<Invoice> {
                     if (d != null) {
                         result.put(d.toLocalDate(), rs.getBigDecimal("total"));
                     }
+                }
+            }
+        }
+        return result;
+    }
+
+    public Map<LocalDate, BigDecimal> sumPaidByDayRange(LocalDate start, LocalDate end) throws SQLException {
+        String sql = "SELECT DATE(COALESCE(paid_at, created_at)) AS d, COALESCE(SUM(amount), 0) AS total "
+                + "FROM invoices WHERE status = 'PAID' AND COALESCE(paid_at, created_at) >= ? AND COALESCE(paid_at, created_at) < ? "
+                + "GROUP BY d ORDER BY d";
+        Map<LocalDate, BigDecimal> result = new LinkedHashMap<>();
+        try (PreparedStatement ps = conn().prepareStatement(sql)) {
+            ps.setTimestamp(1, java.sql.Timestamp.valueOf(start.atStartOfDay()));
+            ps.setTimestamp(2, java.sql.Timestamp.valueOf(end.atStartOfDay()));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Date d = rs.getDate("d");
+                    if (d != null) result.put(d.toLocalDate(), rs.getBigDecimal("total"));
                 }
             }
         }
